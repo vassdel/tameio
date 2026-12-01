@@ -1,0 +1,35 @@
+{
+    "name": "Ταμείο · Καταθέσεις σε πελάτες → SEPA",
+    "short_name": "Ταμείο SEPA",
+    "start_url": ".",
+    "display": "standalone",
+    "background_color": "#f4f6f9",
+    "theme_color": "#1d3557",
+    "description": "Μετατροπή αιτήσεων καταθέσεων σε πελάτες (PDF) σε αρχεία πληρωμών SEPA (ISO 20022).",
+    "orientation": "portrait-primary",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "icons/Icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ]
+}

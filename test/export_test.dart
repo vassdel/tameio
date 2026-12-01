@@ -1,0 +1,163 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tameio/src/export/exporter.dart';
+import 'package:tameio/src/export/xml_util.dart';
+import 'package:tameio/src/model/report.dart';
+import 'package:tameio/src/model/settings.dart';
+import 'package:tameio/src/parser/pdf_items.dart';
+import 'package:tameio/src/parser/report_parser.dart';
+
+import 'report_parser_test.dart' show fixturePath;
+
+/// Tiny xlsx reader for assertions: sheet path → {"A1": "value"}.
+Map<String, String> readSheet(Uint8List bytes, String sheetPath) {
+  final a = ZipDecoder().decodeBytes(bytes);
+  final sstXml = utf8.decode(a.findFile('xl/sharedStrings.xml')!.content);
+  final sst = [
+    for (final m in RegExp(r'<si>(.*?)</si>', dotAll: true).allMatches(sstXml))
+      RegExp(r'<t(?:\s[^>]*)?>(.*?)</t>', dotAll: true)
+          .allMatches(m.group(1)!)
+          .map((t) => xmlUnescape(t.group(1)!))
+          .join(),
+  ];
+  final sheet = utf8.decode(a.findFile(sheetPath)!.content);
+  final out = <String, String>{};
+  for (final m in RegExp(r'<c r="([A-Z]+\d+)"([^>]*?)(?:/>|>(.*?)</c>)', dotAll: true).allMatches(sheet)) {
+    final v = RegExp(r'<v>(.*?)</v>').firstMatch(m.group(3) ?? '')?.group(1);
+    if (v == null) continue;
+    out[m.group(1)!] = m.group(2)!.contains('t="s"') ? sst[int.parse(v)] : v;
+  }
+  return out;
+}
+
+void main() {
+  final template = File('assets/templates/nbg_payments_template.xltx').readAsBytesSync();
+
+  group('export', () {
+    late ParsedReport report;
+    late ExportSettings settings;
+    final date = DateTime(2026, 12, 1);
+
+    setUp(() {
+      report = ReportParser().parse(PdfDocumentText.fromJsonString(File(fixturePath).readAsStringSync()));
+      settings = ExportSettings(
+        debtorName: 'ΕΠΕΝΔΥΤΙΚΗ ΑΕΠΕΥ',
+        debtorStreet: 'ΣΤΑΔΙΟΥ',
+        debtorNumber: '10',
+        debtorCity: 'ΑΘΗΝΑ',
+        debtorIbans: {
+          TargetBank.nbg: 'GR16 0110 1250 0000 0001 2300 695',
+          TargetBank.eurobank: '',
+          TargetBank.alpha: '',
+        },
+      );
+    });
+
+    void dump(ExportFile f) {
+      final dir = Platform.environment['TAMEIO_DUMP'];
+      if (dir != null) File('$dir/${f.fileName}').writeAsBytesSync(f.bytes);
+    }
+
+    test('NBG: fills official template, keeps its structure', () {
+      expect(settings.problemsFor(TargetBank.nbg), isEmpty);
+      final f = Exporter(nbgTemplate: template).export(
+        section: report.sectionFor(TargetBank.nbg)!,
+        settings: settings,
+        executionDate: date,
+      );
+      dump(f);
+      expect(f.fileName, 'SEPA_ETHNIKI_20261201.xlsx');
+      expect(f.count, 7);
+      expect(f.totalCents, 4179070);
+
+      final zip = ZipDecoder().decodeBytes(f.bytes);
+      final original = ZipDecoder().decodeBytes(template);
+      expect(zip.files.map((e) => e.name).toSet(), original.files.map((e) => e.name).toSet());
+      final ct = utf8.decode(zip.findFile('[Content_Types].xml')!.content);
+      expect(ct, contains('spreadsheetml.sheet.main+xml'));
+      expect(ct, isNot(contains('template.main')));
+      // Params sheet / validations untouched.
+      expect(zip.findFile('xl/worksheets/sheet2.xml')!.content,
+          original.findFile('xl/worksheets/sheet2.xml')!.content);
+      final sheetXml = utf8.decode(zip.findFile('xl/worksheets/sheet1.xml')!.content);
+      expect(sheetXml, contains('<dataValidations count="19">'));
+      expect(sheetXml, contains('<sheetProtection'));
+
+      final c = readSheet(f.bytes, 'xl/worksheets/sheet1.xml');
+      expect(c['A1'], 'Ονομασία Εντολέα'); // labels intact
+      expect(c['C1'], 'EPENDYTIKI AEPEF'); // ELOT 743: final ΕΥ → EF
+      expect(c['C2'], 'SFU');
+      expect(c['C3'], 'GR - GREECE');
+      expect(c['C4'], 'STADIOU');
+      expect(c['C5'], '10');
+      expect(c['C6'], 'ATHINA');
+      expect(c['J7'], 'Επωνυμία Δικαιούχου');
+
+      expect(c['A9'], 'ECR');
+      expect(c['B9'], '2026-12-01');
+      expect(c['C9'], 'SLEV');
+      expect(c['D9'], 'GR1601101250000000012300695');
+      expect(c['F9'], '20261201-791722-001');
+      expect(c['G9'], '20261201-791722-001');
+      expect(c['H9'], '2898.95');
+      expect(c['I9'], 'EUR');
+      expect(c['J9'], 'DASKALAKIS MARIA');
+      expect(c['K9'], 'GR - GREECE');
+      expect(c['P9'], 'IBAN');
+      expect(c['Q9'], 'GR9201179165991423603894448');
+      expect(c['S9'], 'KATATHESI PELATI 791722');
+      expect(c['J12'], 'KEM-DIMITRIOU ELENI');
+      expect(c['H12'], '29679.00');
+      expect(c['J15'], 'ANGELOPOULOS AIKATERINI'); // ΓΓ → NG
+      expect(c.containsKey('A16'), isFalse);
+
+      // F (sender reference) must be unique per file (NBG rule).
+      final refs = [for (var r = 9; r <= 15; r++) c['F$r']];
+      expect(refs.toSet(), hasLength(7));
+    });
+
+    test('Eurobank: plain ISO 20022-mapped sheet, ΑΚ. and «ΟΛΑ» skipped', () {
+      final f = Exporter(nbgTemplate: template).export(
+        section: report.sectionFor(TargetBank.eurobank)!,
+        settings: settings,
+        executionDate: date,
+      );
+      dump(f);
+      expect(f.fileName, 'SEPA_EUROBANK_20261201.xlsx');
+      final c = readSheet(f.bytes, 'xl/worksheets/sheet1.xml');
+      expect(c['B1'], 'Επωνυμία Δικαιούχου (Cdtr/Nm)');
+      expect(c['B2'], 'KEM-RIGAS PANAGIOTIS');
+      expect(c['C2'], 'GR7702623233211325072914289');
+      expect(c['D2'], '20000.0');
+      expect(c['B3'], 'OIKONOMOU AIKATERINI');
+      expect(c['D3'], '190000.0');
+      expect(c.keys.where((k) => k.startsWith('A')).length, 8); // header + 7
+      expect(c.values, isNot(contains('TSAKIRIS AIKATERINI'))); // ΑΚ.
+      expect(c.values, isNot(contains('CHRISTODOULOU ATHANASIOS'))); // «ΟΛΑ» 0,00
+    });
+
+    test('Alpha: «ΟΛΑ» with typed amount is exported', () {
+      final alpha = report.sectionFor(TargetBank.alpha)!;
+      alpha.records.firstWhere((r) => r.nameGreek == 'ΒΛΑΧΟΣ ΘΕΟΔΩΡΟΣ').amountOverrideCents = 50000;
+      final f = Exporter(nbgTemplate: template).export(
+        section: alpha,
+        settings: settings,
+        executionDate: date,
+      );
+      dump(f);
+      expect(f.count, 5);
+      final c = readSheet(f.bytes, 'xl/worksheets/sheet1.xml');
+      expect(c.values, contains('VLACHOS THEODOROS'));
+      expect(c.values, isNot(contains('KEM-PAVLIDIS THEODOROS'))); // ΑΚ.
+    });
+
+    test('settings validation flags a non-NBG debtor IBAN', () {
+      settings.debtorIbans[TargetBank.nbg] = 'GR7702623233211325072914289';
+      expect(settings.problemsFor(TargetBank.nbg).join(), contains('011'));
+    });
+  });
+}

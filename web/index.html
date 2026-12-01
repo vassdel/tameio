@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+  <!-- Replaced by `flutter build web --base-href /path/` when served from a sub-path. -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Μετατροπή αιτήσεων καταθέσεων σε πελάτες (PDF) σε αρχεία πληρωμών SEPA (ISO 20022).">
+  <meta name="robots" content="noindex, nofollow">
+
+  <link rel="icon" type="image/png" href="favicon.png"/>
+  <link rel="manifest" href="manifest.json">
+  <title>Ταμείο · Καταθέσεις σε πελάτες → SEPA</title>
+
+  <style>
+    html, body { margin: 0; height: 100%; background: #f4f6f9; }
+    #boot {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      font: 15px/1.4 system-ui, "Segoe UI", sans-serif; color: #44546a;
+    }
+  </style>
+
+  <!-- pdf.js (bundled locally, Apache-2.0) + extraction shim. Runs fully in the browser. -->
+  <script type="module" src="pdf_extract.mjs"></script>
+</head>
+<body>
+  <div id="boot">Φόρτωση εφαρμογής…</div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var b = document.getElementById('boot'); if (b) b.remove();
+    });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
