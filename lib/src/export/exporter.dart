@@ -11,6 +11,7 @@ class ExportFile {
   const ExportFile({
     required this.fileName,
     required this.bytes,
+    required this.mimeType,
     required this.count,
     required this.totalCents,
   });
@@ -19,9 +20,11 @@ class ExportFile {
   final Uint8List bytes;
   final int count;
   final int totalCents;
+  final String mimeType;
 }
 
-/// Produces one Excel template (.xltx) per target bank:
+/// Produces one Excel file (.xlsx or .xltx, see ExportSettings.fileFormat)
+/// per target bank:
 ///  • ΕΘΝΙΚΗ  → NBG's official PainConv template (pain.001.001.09 input).
 ///  • Eurobank / Alpha → a plain sheet whose columns map 1:1 to the
 ///    ISO 20022 pain.001 credit-transfer elements.
@@ -29,8 +32,6 @@ class Exporter {
   Exporter({required this.nbgTemplate});
 
   final Uint8List nbgTemplate;
-
-  static const mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.template';
 
   static const genericColumns = [
     XlsxColumn('Α/Α', 6, CellKind.integer),
@@ -66,8 +67,9 @@ class Exporter {
         : _generic(bank, settings, payments);
 
     return ExportFile(
-      fileName: 'SEPA_${bank.fileTag}_${formatCompactDate(executionDate)}.xltx',
+      fileName: 'SEPA_${bank.fileTag}_${formatCompactDate(executionDate)}${settings.fileFormat.extension}',
       bytes: bytes,
+      mimeType: settings.fileFormat.mimeType,
       count: payments.length,
       totalCents: payments.fold(0, (a, p) => a + p.amountCents),
     );
@@ -78,6 +80,7 @@ class Exporter {
     return buildSimpleXlsx(
       sheetName: 'Payments',
       columns: genericColumns,
+      workbookContentType: settings.fileFormat.workbookContentType,
       rows: [
         for (final p in payments)
           [

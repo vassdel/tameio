@@ -3,6 +3,36 @@ import 'dart:convert';
 import '../util/iban.dart';
 import 'report.dart';
 
+/// Excel file type of the exported files.
+enum ExportFormat {
+  xlsx(
+    label: 'XLSX',
+    extension: '.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    workbookContentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml',
+  ),
+  xltx(
+    label: 'XLTX',
+    extension: '.xltx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.template',
+    workbookContentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml',
+  );
+
+  const ExportFormat({
+    required this.label,
+    required this.extension,
+    required this.mimeType,
+    required this.workbookContentType,
+  });
+
+  final String label;
+  final String extension;
+  final String mimeType;
+
+  /// Content type of /xl/workbook.xml: the only difference between the two.
+  final String workbookContentType;
+}
+
 /// Company (debtor) details and export defaults. Persisted in the browser's
 /// localStorage; nothing is sent anywhere.
 class ExportSettings {
@@ -18,6 +48,7 @@ class ExportSettings {
     this.chargeBearer = 'SLEV',
     this.purposeCode = '',
     this.remittanceTemplate = 'KATATHESI PELATI {XAA}',
+    this.fileFormat = ExportFormat.xltx,
   }) : debtorIbans = debtorIbans ?? {};
 
   /// NBG C1 — «Ονομασία Εντολέα» (Latin, ≤70).
@@ -46,6 +77,9 @@ class ExportSettings {
 
   /// Remittance info; placeholders {XAA}, {NAME}, {DATE}.
   String remittanceTemplate;
+
+  /// .xlsx workbook or .xltx template (chosen on the main screen).
+  ExportFormat fileFormat;
 
   static const paymentTypes = {
     'ECR': 'ECR — Μεταφορά πίστωσης SEPA',
@@ -102,6 +136,7 @@ class ExportSettings {
         'chargeBearer': chargeBearer,
         'purposeCode': purposeCode,
         'remittanceTemplate': remittanceTemplate,
+        'fileFormat': fileFormat.name,
       };
 
   factory ExportSettings.fromJson(Map<String, dynamic> j) {
@@ -127,6 +162,7 @@ class ExportSettings {
       chargeBearer: s('chargeBearer', d.chargeBearer),
       purposeCode: s('purposeCode', d.purposeCode),
       remittanceTemplate: s('remittanceTemplate', d.remittanceTemplate),
+      fileFormat: ExportFormat.values.asNameMap()[j['fileFormat']] ?? d.fileFormat,
     );
   }
 

@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -155,7 +154,7 @@ class _HomePageState extends State<HomePage> {
     try {
       final f = await _build(bank);
       if (f == null) return;
-      downloadBytes(f.bytes, f.fileName, Exporter.mimeType);
+      downloadBytes(f.bytes, f.fileName, f.mimeType);
       _toast('${f.fileName}: ${f.count} πληρωμές, ${formatCents(f.totalCents)} €');
     } catch (e) {
       _toast('Σφάλμα εξαγωγής ${bank.label}: $e', error: true);
@@ -359,6 +358,33 @@ class _HomePageState extends State<HomePage> {
                     ),
                   ],
                 ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Μορφή αρχείου', style: t.labelSmall?.copyWith(color: AppColors.muted)),
+                    const SizedBox(height: 4),
+                    SegmentedButton<ExportFormat>(
+                      showSelectedIcon: false,
+                      style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                      segments: [
+                        for (final f in ExportFormat.values)
+                          ButtonSegment(
+                            value: f,
+                            label: Text(f.label),
+                            tooltip: f == ExportFormat.xlsx
+                                ? 'Βιβλίο εργασίας Excel (.xlsx)'
+                                : 'Πρότυπο Excel (.xltx)',
+                          ),
+                      ],
+                      selected: {_settings.fileFormat},
+                      onSelectionChanged: (s) {
+                        setState(() => _settings.fileFormat = s.single);
+                        saveLocal(_settingsKey, _settings.encode());
+                      },
+                    ),
+                  ],
+                ),
                 FilledButton.tonalIcon(
                   onPressed: ready.isEmpty ? null : _exportAll,
                   icon: const Icon(Icons.download_for_offline_outlined, size: 18),
@@ -392,6 +418,7 @@ class _HomePageState extends State<HomePage> {
             bank: bank,
             section: report.sectionFor(bank),
             settingsProblems: _settings.problemsFor(bank),
+            fileFormat: _settings.fileFormat,
             onChanged: () => setState(() {}),
             onExport: () => _export(bank),
             onOpenSettings: _openSettings,

@@ -59,6 +59,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       chargeBearer: _charges,
       purposeCode: _purpose,
       remittanceTemplate: _remittance.text.trim(),
+      fileFormat: widget.initial.fileFormat,
     ));
   }
 

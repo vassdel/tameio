@@ -182,6 +182,43 @@ void main() {
       expect(c.values, contains('500.0'));
     });
 
+    test('XLSX option: same content, workbook instead of template', () {
+      settings.fileFormat = ExportFormat.xlsx;
+      final exporter = Exporter(nbgTemplate: template);
+
+      final eurobank = report.sectionFor(TargetBank.eurobank)!;
+      for (final r in eurobank.missingAmount) {
+        r.includeOverride = false;
+      }
+      final g = exporter.export(section: eurobank, settings: settings, executionDate: date);
+      expect(g.fileName, 'SEPA_EUROBANK_20261201.xlsx');
+      expect(g.mimeType, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      final gct = utf8.decode(ZipDecoder().decodeBytes(g.bytes).findFile('[Content_Types].xml')!.content);
+      expect(gct, contains('spreadsheetml.sheet.main+xml'));
+      expect(gct, isNot(contains('template.main')));
+      expect(readSheet(g.bytes, 'xl/worksheets/sheet1.xml')['B2'], 'ΚΕΜ-ΡΗΓΑΣ ΠΑΝΑΓΙΩΤΗΣ');
+
+      if (templateFile.existsSync()) {
+        final n = exporter.export(
+          section: report.sectionFor(TargetBank.nbg)!,
+          settings: settings,
+          executionDate: date,
+        );
+        expect(n.fileName, 'SEPA_ETHNIKI_20261201.xlsx');
+        final nct = utf8.decode(ZipDecoder().decodeBytes(n.bytes).findFile('[Content_Types].xml')!.content);
+        expect(nct, contains('spreadsheetml.sheet.main+xml'));
+        expect(nct, isNot(contains('template.main')));
+        expect(readSheet(n.bytes, 'xl/worksheets/sheet1.xml')['J9'], 'ΔΑΣΚΑΛΑΚΗΣ ΜΑΡΙΑ');
+      }
+    });
+
+    test('file format choice is remembered', () {
+      expect(ExportSettings().fileFormat, ExportFormat.xltx);
+      settings.fileFormat = ExportFormat.xlsx;
+      expect(ExportSettings.decode(settings.encode()).fileFormat, ExportFormat.xlsx);
+      expect(ExportSettings.decode('{"debtorName":"x"}').fileFormat, ExportFormat.xltx);
+    });
+
     test('settings validation flags a non-NBG debtor IBAN', () {
       settings.debtorIbans[TargetBank.nbg] = 'GR7702623233211325072914289';
       expect(settings.problemsFor(TargetBank.nbg).join(), contains('011'));

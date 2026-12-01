@@ -11,8 +11,8 @@ import 'payment_instructions.dart';
 import 'xml_util.dart';
 
 /// Fills NBG's official «PaymentsTemplateForPainCreation.xltx» (the input of
-/// NBG's PainConv → ISO 20022 pain.001.001.09 converter) and returns it,
-/// still as an Excel template (.xltx). Text is written in its own language
+/// NBG's PainConv → ISO 20022 pain.001.001.09 converter) and returns it as
+/// an .xlsx workbook or an .xltx template (ExportSettings.fileFormat). Text is written in its own language
 /// (Greek stays Greek); PainConv transliterates on its own if needed.
 ///
 /// The template is edited in place, so its data validations, dropdowns,
@@ -77,10 +77,15 @@ class NbgTemplateWriter {
       if (p.remittanceInfo.isNotEmpty) put(r, 'S', text(p.remittanceInfo));
     }
 
-    // [Content_Types].xml is kept as-is: the output stays an .xltx template.
+    // Workbook vs template differ only in the workbook part's content type.
+    final contentTypes = read('[Content_Types].xml').replaceAll(
+      RegExp(r'application/vnd\.openxmlformats-officedocument\.spreadsheetml\.(sheet|template)\.main\+xml'),
+      settings.fileFormat.workbookContentType,
+    );
     final replaced = <String, String>{
       sheetPath: _applyCells(read(sheetPath), cells),
       'xl/sharedStrings.xml': sst.toXml(),
+      '[Content_Types].xml': contentTypes,
     };
 
     final out = Archive();

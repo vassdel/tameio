@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../model/report.dart';
+import '../model/settings.dart';
 import '../util/format.dart';
 import '../util/iban.dart';
 import 'app.dart';
@@ -14,6 +15,7 @@ class BankCard extends StatelessWidget {
     required this.bank,
     required this.section,
     required this.settingsProblems,
+    required this.fileFormat,
     required this.onChanged,
     required this.onExport,
     required this.onOpenSettings,
@@ -22,6 +24,7 @@ class BankCard extends StatelessWidget {
   final TargetBank bank;
   final BankSection? section;
   final List<String> settingsProblems;
+  final ExportFormat fileFormat;
   final VoidCallback onChanged;
   final VoidCallback onExport;
   final VoidCallback onOpenSettings;
@@ -59,11 +62,11 @@ class BankCard extends StatelessWidget {
                   const SizedBox(width: 16),
                 ],
                 Tooltip(
-                  message: _exportBlockedReason ?? 'Λήψη αρχείου XLTX για ${bank.label}',
+                  message: _exportBlockedReason ?? 'Λήψη αρχείου ${fileFormat.label} για ${bank.label}',
                   child: FilledButton.icon(
                     onPressed: _exportBlockedReason == null ? onExport : null,
                     icon: const Icon(Icons.download_rounded, size: 18),
-                    label: const Text('Εξαγωγή XLTX'),
+                    label: Text('Εξαγωγή ${fileFormat.label}'),
                   ),
                 ),
               ],
