@@ -51,5 +51,8 @@ app.*.map.json
 *.pdf
 test/fixtures/private/
 
-# NBG's payment template is NBG's document («RESTRICTED USE»): keep it local.
+# Banks' payment templates carry the banks' sensitivity labels: keep them local.
 *.xltx
+example-iso*.xlsx
+assets/templates/*
+!assets/templates/README.md

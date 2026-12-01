@@ -115,7 +115,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   'όπως τα πληκτρολογείτε.',
                   style: t.bodySmall?.copyWith(color: AppColors.muted),
                 ),
-                section('Εντολέας', 'Κεφαλίδα του προτύπου ΕΤΕ (κελιά C1–C6).'),
+                section('Εντολέας', 'Επωνυμία: ΕΤΕ (κελί C1) και Alpha (στήλη «Επωνυμία Εντολέα»). '
+                    'Κωδικός και διεύθυνση: μόνο ΕΤΕ (κελιά C2–C6).'),
                 textField(_name, 'Επωνυμία εντολέα', required: true),
                 const SizedBox(height: 4),
                 Row(

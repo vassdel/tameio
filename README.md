@@ -6,8 +6,8 @@ Web εφαρμογή (Flutter) που διαβάζει την αναφορά **�
 | Τράπεζα | Αρχείο | Μορφή |
 |---|---|---|
 | Εθνική Τράπεζα | `SEPA_ETHNIKI_ΕΕΕΕΜΜΗΗ.xltx / .xlsx` | Το επίσημο πρότυπο της ΕΤΕ (`PaymentsTemplateForPainCreation`), έτοιμο για το **PainConv** της ΕΤΕ (→ pain.001.001.09). |
-| Eurobank | `SEPA_EUROBANK_ΕΕΕΕΜΜΗΗ.xltx / .xlsx` | Απλό φύλλο με στήλες αντιστοιχισμένες στα πεδία pain.001. |
-| Alpha Bank | `SEPA_ALPHA_ΕΕΕΕΜΜΗΗ.xltx / .xlsx` | Όπως η Eurobank. |
+| Eurobank | `SEPA_EUROBANK_ΕΕΕΕΜΜΗΗ.xltx / .xlsx` | Απλό φύλλο (χωρίς πρότυπο τράπεζας) με στήλες αντιστοιχισμένες στα πεδία pain.001. |
+| Alpha Bank | `SEPA_ALPHA_ΕΕΕΕΜΜΗΗ.xltx / .xlsx` | Το Excel μαζικών πληρωμών της Alpha Bank, φύλλο **C1** (ενδοτραπεζικές & διατραπεζικές εντός SEPA). Τα δείγματα πληρωμών του προτύπου διαγράφονται από όλα τα φύλλα. |
 
 Οι υπόλοιπες τράπεζες της αναφοράς (π.χ. Πειραιώς, Snappi) εμφανίζονται αλλά **δεν εξάγονται**.
 
@@ -45,7 +45,7 @@ Web εφαρμογή (Flutter) που διαβάζει την αναφορά **�
 ```
 lib/src/parser/   PDF text items → γραμμές αναφοράς
 lib/src/model/    Report, PaymentRecord, ExportSettings
-lib/src/export/   NBG template writer, απλός Excel writer
+lib/src/export/   συμπλήρωση προτύπων ΕΤΕ / Alpha, απλός Excel writer
 lib/src/platform/ pdf.js interop, drag & drop, λήψη αρχείων
 lib/src/ui/       οθόνες (ελληνικά)
 web/pdf_extract.mjs  εξαγωγή κειμένου+θέσεων με pdf.js
@@ -53,8 +53,8 @@ web/pdf_extract.mjs  εξαγωγή κειμένου+θέσεων με pdf.js
 
 ### Build & εγκατάσταση
 
-Πρώτα τοποθετήστε το πρότυπο της ΕΤΕ στο `assets/templates/nbg_payments_template.xltx`. Δεν βρίσκεται στο repository·
-δείτε το [assets/templates/README.md](assets/templates/README.md).
+Πρώτα τοποθετήστε τα πρότυπα της ΕΤΕ και της Alpha Bank στο `assets/templates/`. Δεν βρίσκονται στο
+repository· δείτε το [assets/templates/README.md](assets/templates/README.md).
 
 ```bash
 flutter pub get

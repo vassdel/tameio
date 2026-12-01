@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import '../model/report.dart';
 import '../model/settings.dart';
 import '../util/format.dart';
+import 'alpha_template_writer.dart';
 import 'nbg_template_writer.dart';
 import 'payment_instructions.dart';
 import 'simple_xlsx.dart';
@@ -25,13 +26,22 @@ class ExportFile {
 
 /// Produces one Excel file (.xlsx or .xltx, see ExportSettings.fileFormat)
 /// per target bank:
-///  • ΕΘΝΙΚΗ  → NBG's official PainConv template (pain.001.001.09 input).
-///  • Eurobank / Alpha → a plain sheet whose columns map 1:1 to the
+///  • ΕΘΝΙΚΗ   → NBG's official PainConv template (pain.001.001.09 input).
+///  • Alpha    → Alpha Bank's bulk-payment workbook, sheet C1 (SEPA).
+///  • Eurobank → a plain sheet whose columns map 1:1 to the
 ///    ISO 20022 pain.001 credit-transfer elements.
+/// The banks' templates are not in git (see assets/templates/README.md).
 class Exporter {
-  Exporter({required this.nbgTemplate});
+  Exporter({this.templates = const {}});
 
-  final Uint8List nbgTemplate;
+  /// Template file contents per bank, for the banks that use one.
+  final Map<TargetBank, Uint8List> templates;
+
+  /// Where each bank's template lives in the app's assets.
+  static const templateAssets = {
+    TargetBank.nbg: 'assets/templates/nbg_payments_template.xltx',
+    TargetBank.alpha: 'assets/templates/alpha_payments_template.xlsx',
+  };
 
   static const genericColumns = [
     XlsxColumn('Α/Α', 6, CellKind.integer),
@@ -62,9 +72,20 @@ class Exporter {
     final payments = buildInstructions(section, settings, executionDate);
     if (payments.isEmpty) throw StateError('Δεν υπάρχουν εγγραφές προς εξαγωγή για ${bank.label}.');
 
-    final bytes = bank == TargetBank.nbg
-        ? NbgTemplateWriter(nbgTemplate).build(settings: settings, payments: payments)
-        : _generic(bank, settings, payments);
+    Uint8List template() {
+      final t = templates[bank];
+      if (t == null || t.isEmpty) {
+        throw StateError('Λείπει το πρότυπο της ${bank.label} από την εφαρμογή '
+            '(${templateAssets[bank]}). Δείτε το assets/templates/README.md.');
+      }
+      return t;
+    }
+
+    final bytes = switch (bank) {
+      TargetBank.nbg => NbgTemplateWriter(template()).build(settings: settings, payments: payments),
+      TargetBank.alpha => AlphaTemplateWriter(template()).build(settings: settings, payments: payments),
+      TargetBank.eurobank => _generic(bank, settings, payments),
+    };
 
     return ExportFile(
       fileName: 'SEPA_${bank.fileTag}_${formatCompactDate(executionDate)}${settings.fileFormat.extension}',

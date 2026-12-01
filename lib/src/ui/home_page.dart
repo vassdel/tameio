@@ -14,7 +14,6 @@ import 'settings_dialog.dart';
 import 'widgets.dart';
 
 const _settingsKey = 'tameio.settings.v1';
-const _templateAsset = 'assets/templates/nbg_payments_template.xltx';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -36,7 +35,7 @@ class _HomePageState extends State<HomePage> {
   String? _fileName;
   ParsedReport? _report;
   DateTime _executionDate = dateOnly(DateTime.now());
-  Uint8List? _template;
+  final Map<TargetBank, Uint8List> _templates = {};
 
   @override
   void initState() {
@@ -135,15 +134,15 @@ class _HomePageState extends State<HomePage> {
   Future<ExportFile?> _build(TargetBank bank) async {
     final section = _report?.sectionFor(bank);
     if (section == null) return null;
-    if (bank == TargetBank.nbg && _template == null) {
+    final asset = Exporter.templateAssets[bank];
+    if (asset != null && !_templates.containsKey(bank)) {
       try {
-        _template = (await rootBundle.load(_templateAsset)).buffer.asUint8List();
+        _templates[bank] = (await rootBundle.load(asset)).buffer.asUint8List();
       } catch (_) {
-        throw StateError('Λείπει το πρότυπο της ΕΤΕ από την εφαρμογή '
-            '($_templateAsset). Δείτε το assets/templates/README.md.');
+        // Not bundled: the exporter reports which template is missing.
       }
     }
-    return Exporter(nbgTemplate: _template ?? Uint8List(0)).export(
+    return Exporter(templates: _templates).export(
       section: section,
       settings: _settings,
       executionDate: _executionDate,

@@ -35,11 +35,15 @@ Map<String, String> readSheet(Uint8List bytes, String sheetPath) {
 }
 
 void main() {
-  // NBG's template is git-ignored (see assets/templates/README.md); without it
-  // the NBG test is skipped and the other banks still run.
-  final templateFile = File('assets/templates/nbg_payments_template.xltx');
-  final template = templateFile.existsSync() ? templateFile.readAsBytesSync() : Uint8List(0);
-  final noTemplate = templateFile.existsSync() ? false : 'NBG template not present';
+  // The banks' templates are git-ignored (see assets/templates/README.md);
+  // tests that need a missing template are skipped, the others still run.
+  final templates = <TargetBank, Uint8List>{
+    for (final e in Exporter.templateAssets.entries)
+      if (File(e.value).existsSync()) e.key: File(e.value).readAsBytesSync(),
+  };
+  final noTemplate = templates.containsKey(TargetBank.nbg) ? false : 'NBG template not present';
+  final noAlphaTemplate =
+      templates.containsKey(TargetBank.alpha) ? false : 'Alpha template not present';
 
   group('export', () {
     late ParsedReport report;
@@ -56,7 +60,7 @@ void main() {
         debtorIbans: {
           TargetBank.nbg: 'GR16 0110 1250 0000 0001 2300 695',
           TargetBank.eurobank: '',
-          TargetBank.alpha: '',
+          TargetBank.alpha: 'GR1701401230012300200000011',
         },
       );
     });
@@ -68,7 +72,7 @@ void main() {
 
     test('NBG: fills official template, keeps its structure', () {
       expect(settings.problemsFor(TargetBank.nbg), isEmpty);
-      final f = Exporter(nbgTemplate: template).export(
+      final f = Exporter(templates: templates).export(
         section: report.sectionFor(TargetBank.nbg)!,
         settings: settings,
         executionDate: date,
@@ -79,7 +83,7 @@ void main() {
       expect(f.totalCents, 4179070);
 
       final zip = ZipDecoder().decodeBytes(f.bytes);
-      final original = ZipDecoder().decodeBytes(template);
+      final original = ZipDecoder().decodeBytes(templates[TargetBank.nbg]!);
       expect(zip.files.map((e) => e.name).toSet(), original.files.map((e) => e.name).toSet());
       final ct = utf8.decode(zip.findFile('[Content_Types].xml')!.content);
       // Still an Excel template (.xltx), byte-identical content types.
@@ -128,7 +132,7 @@ void main() {
 
     test('Eurobank: refused while «ΟΛΑ» lines are ticked with 0,00', () {
       expect(
-        () => Exporter(nbgTemplate: template).export(
+        () => Exporter(templates: templates).export(
           section: report.sectionFor(TargetBank.eurobank)!,
           settings: settings,
           executionDate: date,
@@ -142,7 +146,7 @@ void main() {
       for (final r in eurobank.missingAmount) {
         r.includeOverride = false; // user unticks the 0,00 «ΟΛΑ» lines
       }
-      final f = Exporter(nbgTemplate: template).export(
+      final f = Exporter(templates: templates).export(
         section: eurobank,
         settings: settings,
         executionDate: date,
@@ -164,27 +168,80 @@ void main() {
       expect(c.values, isNot(contains('ΓΚΙΚΑΣ ΧΡΥΣΟΥΛΑ'))); // «ΟΛΑ» unticked
     });
 
-    test('Alpha: one «ΟΛΑ» paid with a typed amount, the other unticked', () {
+    test('Alpha: fills sheet C1 of the Alpha workbook, clears all sample rows', () {
+      expect(settings.problemsFor(TargetBank.alpha), isEmpty);
       final alpha = report.sectionFor(TargetBank.alpha)!;
       alpha.records.firstWhere((r) => r.nameGreek == 'ΒΛΑΧΟΣ ΘΕΟΔΩΡΟΣ').amountOverrideCents = 50000;
       alpha.records.firstWhere((r) => r.nameGreek == 'ΛΙΑΚΟΣ ΑΛΕΞΑΝΔΡΟΣ').includeOverride = false;
-      final f = Exporter(nbgTemplate: template).export(
+      final f = Exporter(templates: templates).export(
         section: alpha,
         settings: settings,
         executionDate: date,
       );
       dump(f);
+      expect(f.fileName, 'SEPA_ALPHA_20261201.xltx');
       expect(f.count, 5);
+
+      final zip = ZipDecoder().decodeBytes(f.bytes);
+      final original = ZipDecoder().decodeBytes(templates[TargetBank.alpha]!);
+      expect(zip.files.map((e) => e.name).toSet(), original.files.map((e) => e.name).toSet());
+      final wb = utf8.decode(zip.findFile('xl/workbook.xml')!.content);
+      expect(wb, contains('activeTab="0"')); // opens on C1
+      expect(wb, contains('fullCalcOnLoad="1"'));
+
+      // C1 = xl/worksheets/sheet1.xml; headers untouched, data from row 5.
       final c = readSheet(f.bytes, 'xl/worksheets/sheet1.xml');
-      expect(c.values, contains('ΒΛΑΧΟΣ ΘΕΟΔΩΡΟΣ'));
+      expect(c['H4'], 'Λογαριασμός Πίστωσης');
+      expect(c['A5'], '1');
+      expect(c['B5'], 'GR1701401230012300200000011');
+      expect(c['C5'], 'EUR');
+      expect(c['D5'], 'ΕΠΕΝΔΥΤΙΚΗ ΑΕΠΕΥ');
+      expect(c['E5'], 'FALSE');
+      expect(c['F5'], '20261201-755421-001'); // our reference, ≤20
+      expect(c['G5'], '46357'); // 01/12/2026 as an Excel date
+      expect(c['H5'], 'GR6001490442254928394213328');
+      expect(c['I5'], '500.00');
+      expect(c['J5'], 'EUR');
+      expect(c.containsKey('K5'), isFalse); // Alpha's own reference: bank fills it
+      expect(c['L5'], 'KATATHESI PELATI'); // ≤20, cut at a word
+      expect(c['M5'], 'KATATHESI PELATI 755421');
+      expect(c['N5'], 'SHA');
+      expect(c['P5'], 'NORM');
+      expect(c['Q5'], 'ΒΛΑΧΟΣ ΘΕΟΔΩΡΟΣ');
+      expect(c['A9'], '5');
       expect(c.values, isNot(contains('ΚΕΜ-ΠΑΥΛΙΔΗΣ ΘΕΟΔΩΡΟΣ'))); // ΑΚ.
       expect(c.values, isNot(contains('ΛΙΑΚΟΣ ΑΛΕΞΑΝΔΡΟΣ'))); // unticked
-      expect(c.values, contains('500.0'));
+      final sheet1 = utf8.decode(zip.findFile('xl/worksheets/sheet1.xml')!.content);
+      expect(sheet1, contains(r'<f>IF(H5="","",ROWS($A$5:A5))</f><v>1</v>')); // formula kept
+
+      int row(String ref) => int.parse(RegExp(r'\d+').firstMatch(ref)!.group(0)!);
+      // Nothing left from the template's sample payments, on any sheet.
+      expect(c.keys.where((k) => row(k) >= 10), isEmpty);
+      for (final n in [2, 3, 4, 5]) {
+        final other = readSheet(f.bytes, 'xl/worksheets/sheet$n.xml');
+        expect(other.keys.where((k) => row(k) >= 5), isEmpty, reason: 'sheet$n');
+        expect(other.keys.where((k) => row(k) == 4), isNotEmpty, reason: 'sheet$n headers');
+      }
+    }, skip: noAlphaTemplate);
+
+    test('Alpha without its template: clear error', () {
+      final alpha = report.sectionFor(TargetBank.alpha)!;
+      for (final r in alpha.missingAmount) {
+        r.includeOverride = false;
+      }
+      expect(
+        () => Exporter(templates: const {}).export(
+          section: alpha,
+          settings: settings,
+          executionDate: date,
+        ),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('alpha_payments_template'))),
+      );
     });
 
     test('XLSX option: same content, workbook instead of template', () {
       settings.fileFormat = ExportFormat.xlsx;
-      final exporter = Exporter(nbgTemplate: template);
+      final exporter = Exporter(templates: templates);
 
       final eurobank = report.sectionFor(TargetBank.eurobank)!;
       for (final r in eurobank.missingAmount) {
@@ -198,7 +255,7 @@ void main() {
       expect(gct, isNot(contains('template.main')));
       expect(readSheet(g.bytes, 'xl/worksheets/sheet1.xml')['B2'], 'ΚΕΜ-ΡΗΓΑΣ ΠΑΝΑΓΙΩΤΗΣ');
 
-      if (templateFile.existsSync()) {
+      if (templates.containsKey(TargetBank.nbg)) {
         final n = exporter.export(
           section: report.sectionFor(TargetBank.nbg)!,
           settings: settings,

@@ -112,8 +112,10 @@ class ExportSettings {
       p.add('Το IBAN χρέωσης για ${bank.label} δεν ανήκει στην ${bank.label} '
           '(αναμένεται κωδικός ${bank.ibanBankCode}).');
     }
+    if ((bank == TargetBank.nbg || bank == TargetBank.alpha) && debtorName.trim().isEmpty) {
+      p.add('Λείπει η επωνυμία εντολέα.');
+    }
     if (bank == TargetBank.nbg) {
-      if (debtorName.trim().isEmpty) p.add('Λείπει η επωνυμία εντολέα.');
       if (!RegExp(r'^(\d{4}|SFU)$').hasMatch(nbgClientCode.trim())) {
         p.add('Ο κωδικός πελάτη ΕΤΕ πρέπει να είναι 4 ψηφία ή «SFU».');
       }
