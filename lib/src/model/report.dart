@@ -160,11 +160,17 @@ class PaymentRecord {
     return null;
   }
 
-  bool get canInclude => blockReason == null && hasAmount;
+  /// The user may tick/untick the line. A 0,00 amount («ΟΛΑ») does not block
+  /// ticking; it blocks the export until an amount is typed or it is unticked.
+  bool get canInclude => blockReason == null;
 
+  /// Active requests start ticked, including «ΟΛΑ» lines with no amount yet.
   bool get defaultIncluded => canInclude && status == RequestStatus.active;
 
   bool get included => canInclude && (includeOverride ?? defaultIncluded);
+
+  /// Ticked for export but still 0,00: the user must type an amount or untick.
+  bool get needsAmount => included && !hasAmount;
 }
 
 /// All lines of one bank in the report, plus the report's own totals.
@@ -192,6 +198,9 @@ class BankSection {
   }
 
   List<PaymentRecord> get included => records.where((r) => r.included).toList();
+
+  /// Ticked lines that still have no amount; they block the export.
+  List<PaymentRecord> get missingAmount => records.where((r) => r.needsAmount).toList();
   int get includedTotalCents => included.fold(0, (a, r) => a + r.amountCents);
 }
 

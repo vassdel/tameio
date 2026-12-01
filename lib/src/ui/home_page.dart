@@ -175,7 +175,10 @@ class _HomePageState extends State<HomePage> {
 
   List<TargetBank> get _readyBanks => [
         for (final b in TargetBank.values)
-          if ((_report?.sectionFor(b)?.included.isNotEmpty ?? false) && _settings.problemsFor(b).isEmpty) b,
+          if ((_report?.sectionFor(b)?.included.isNotEmpty ?? false) &&
+              (_report?.sectionFor(b)?.missingAmount.isEmpty ?? false) &&
+              _settings.problemsFor(b).isEmpty)
+            b,
       ];
 
   // ---- UI -------------------------------------------------------------------

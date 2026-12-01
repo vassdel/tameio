@@ -66,7 +66,7 @@ void main() {
       expect(first.status, RequestStatus.active);
     });
 
-    test('cancelled (ΑΚ.) and «ΟΛΑ» requests are not exported by default', () {
+    test('ΑΚ. is never exported; «ΟΛΑ» starts ticked but needs an amount', () {
       final eurobank = report.sectionFor(TargetBank.eurobank)!;
       final cancelled = eurobank.records.where((r) => r.status == RequestStatus.cancelled).toList();
       expect(cancelled.map((r) => r.nameGreek), ['ΤΣΑΚΙΡΗΣ ΑΙΚΑΤΕΡΙΝΗ']);
@@ -76,26 +76,41 @@ void main() {
       expect(alpha.records.where((r) => r.status == RequestStatus.cancelled).single.nameGreek,
           'ΚΕΜ-ΠΑΥΛΙΔΗΣ ΘΕΟΔΩΡΟΣ');
 
-      // Eurobank: 10 lines − 1 ΑΚ − 2 «ΟΛΑ» with 0,00 = 7 exported.
-      expect(eurobank.included, hasLength(7));
+      expect(cancelled.single.canInclude, isFalse);
+
+      // Eurobank: 10 lines − 1 ΑΚ = 9 ticked, of which 2 «ΟΛΑ» still at 0,00.
+      expect(eurobank.included, hasLength(9));
+      expect(eurobank.missingAmount.map((r) => r.nameGreek),
+          ['ΧΡΙΣΤΟΔΟΥΛΟΥ ΑΘΑΝΑΣΙΟΣ', 'ΓΚΙΚΑΣ ΧΡΥΣΟΥΛΑ']);
       expect(eurobank.includedTotalCents, 22380085 - 26400);
-      // Alpha: 7 − 1 ΑΚ − 2 «ΟΛΑ» = 4.
-      expect(alpha.included, hasLength(4));
+      // Alpha: 7 − 1 ΑΚ = 6 ticked, 2 «ΟΛΑ» without amount.
+      expect(alpha.included, hasLength(6));
+      expect(alpha.missingAmount, hasLength(2));
       expect(alpha.includedTotalCents, 26614300 - 200000);
       // ΕΘΝΙΚΗ: all 7 active.
       expect(report.sectionFor(TargetBank.nbg)!.included, hasLength(7));
       expect(report.sectionFor(TargetBank.nbg)!.includedTotalCents, 4179070);
+      expect(report.sectionFor(TargetBank.nbg)!.missingAmount, isEmpty);
     });
 
-    test('«ΟΛΑ» request becomes exportable once an amount is entered', () {
+    test('«ΟΛΑ» line: untick to skip it, or type an amount to pay it', () {
       final r = report
           .sectionFor(TargetBank.eurobank)!
           .records
           .firstWhere((r) => r.nameGreek == 'ΧΡΙΣΤΟΔΟΥΛΟΥ ΑΘΑΝΑΣΙΟΣ');
       expect(r.isWholeBalance, isTrue);
-      expect(r.included, isFalse);
-      r.amountOverrideCents = 12345;
+      expect(r.canInclude, isTrue); // checkbox enabled
       expect(r.included, isTrue);
+      expect(r.needsAmount, isTrue);
+
+      r.includeOverride = false; // unticked
+      expect(r.included, isFalse);
+      expect(r.needsAmount, isFalse);
+
+      r.includeOverride = null;
+      r.amountOverrideCents = 12345; // amount typed
+      expect(r.included, isTrue);
+      expect(r.needsAmount, isFalse);
       r.amountOverrideCents = null;
     });
 

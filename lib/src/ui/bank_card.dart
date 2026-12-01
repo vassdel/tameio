@@ -97,15 +97,33 @@ class BankCard extends StatelessWidget {
                       value: '${_count(s, (r) => r.status == RequestStatus.cancelled)}',
                       valueColor: AppColors.muted,
                     ),
-                  if (_needsAmount(s) > 0)
+                  if (s.missingAmount.isNotEmpty)
                     Stat(
-                      label: '«ΟΛΑ» χωρίς ποσό',
-                      value: '${_needsAmount(s)}',
+                      label: 'Επιλεγμένες χωρίς ποσό',
+                      value: '${s.missingAmount.length}',
                       valueColor: AppColors.warn,
                     ),
                 ],
               ),
             ),
+            if (s.missingAmount.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                child: Notice(
+                  tone: Tone.warn,
+                  children: [
+                    Text(
+                      s.missingAmount.length == 1
+                          ? '1 επιλεγμένη αίτηση «ΟΛΑ» έχει ποσό 0,00.'
+                          : '${s.missingAmount.length} επιλεγμένες αιτήσεις «ΟΛΑ» έχουν ποσό 0,00.',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const Text('Συμπληρώστε το ποσό με το κουμπί «Ποσό» ή αποεπιλέξτε τη γραμμή '
+                        'για να μην περιληφθεί στο αρχείο.'),
+                    Text(s.missingAmount.map((r) => r.nameGreek).join(' · ')),
+                  ],
+                ),
+              ),
             if (settingsProblems.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
@@ -127,14 +145,14 @@ class BankCard extends StatelessWidget {
     final s = section;
     if (s == null) return 'Δεν υπάρχουν αιτήσεις';
     if (s.included.isEmpty) return 'Δεν έχει επιλεγεί καμία γραμμή';
+    if (s.missingAmount.isNotEmpty) {
+      return 'Συμπληρώστε ποσό ή αποεπιλέξτε ${s.missingAmount.length} γραμμές «ΟΛΑ»';
+    }
     if (settingsProblems.isNotEmpty) return settingsProblems.first;
     return null;
   }
 
   static int _count(BankSection s, bool Function(PaymentRecord) f) => s.records.where(f).length;
-
-  static int _needsAmount(BankSection s) => _count(
-      s, (r) => r.status != RequestStatus.cancelled && r.blockReason == null && !r.hasAmount);
 }
 
 class _BankBadge extends StatelessWidget {
@@ -309,7 +327,10 @@ class _RecordsTable extends StatelessWidget {
                   onPressed: edit,
                   icon: const Icon(Icons.edit_outlined, size: 16),
                   label: const Text('Ποσό'),
-                  style: OutlinedButton.styleFrom(foregroundColor: AppColors.warn),
+                  // Orange while ticked (blocks export), neutral once unticked.
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: r.included ? AppColors.warn : AppColors.muted,
+                  ),
                 )
               : Row(
                   mainAxisSize: MainAxisSize.min,

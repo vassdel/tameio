@@ -53,6 +53,11 @@ class Exporter {
   }) {
     final bank = section.bank;
     if (bank == null) throw ArgumentError('Η τράπεζα «${section.heading}» δεν εξάγεται.');
+    final missing = section.missingAmount;
+    if (missing.isNotEmpty) {
+      throw StateError('${missing.length} επιλεγμένες γραμμές χωρίς ποσό: '
+          '${missing.map((r) => r.nameGreek).join(', ')}.');
+    }
     final payments = buildInstructions(section, settings, executionDate);
     if (payments.isEmpty) throw StateError('Δεν υπάρχουν εγγραφές προς εξαγωγή για ${bank.label}.');
 

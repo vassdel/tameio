@@ -120,9 +120,24 @@ void main() {
       expect(refs.toSet(), hasLength(7));
     });
 
-    test('Eurobank: plain ISO 20022-mapped sheet, ΑΚ. and «ΟΛΑ» skipped', () {
+    test('Eurobank: refused while «ΟΛΑ» lines are ticked with 0,00', () {
+      expect(
+        () => Exporter(nbgTemplate: template).export(
+          section: report.sectionFor(TargetBank.eurobank)!,
+          settings: settings,
+          executionDate: date,
+        ),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('χωρίς ποσό'))),
+      );
+    });
+
+    test('Eurobank: plain ISO 20022-mapped sheet, ΑΚ. and unticked «ΟΛΑ» skipped', () {
+      final eurobank = report.sectionFor(TargetBank.eurobank)!;
+      for (final r in eurobank.missingAmount) {
+        r.includeOverride = false; // user unticks the 0,00 «ΟΛΑ» lines
+      }
       final f = Exporter(nbgTemplate: template).export(
-        section: report.sectionFor(TargetBank.eurobank)!,
+        section: eurobank,
         settings: settings,
         executionDate: date,
       );
@@ -137,12 +152,14 @@ void main() {
       expect(c['D3'], '190000.0');
       expect(c.keys.where((k) => k.startsWith('A')).length, 8); // header + 7
       expect(c.values, isNot(contains('TSAKIRIS AIKATERINI'))); // ΑΚ.
-      expect(c.values, isNot(contains('CHRISTODOULOU ATHANASIOS'))); // «ΟΛΑ» 0,00
+      expect(c.values, isNot(contains('CHRISTODOULOU ATHANASIOS'))); // «ΟΛΑ» unticked
+      expect(c.values, isNot(contains('GKIKAS CHRYSOULA'))); // «ΟΛΑ» unticked
     });
 
-    test('Alpha: «ΟΛΑ» with typed amount is exported', () {
+    test('Alpha: one «ΟΛΑ» paid with a typed amount, the other unticked', () {
       final alpha = report.sectionFor(TargetBank.alpha)!;
       alpha.records.firstWhere((r) => r.nameGreek == 'ΒΛΑΧΟΣ ΘΕΟΔΩΡΟΣ').amountOverrideCents = 50000;
+      alpha.records.firstWhere((r) => r.nameGreek == 'ΛΙΑΚΟΣ ΑΛΕΞΑΝΔΡΟΣ').includeOverride = false;
       final f = Exporter(nbgTemplate: template).export(
         section: alpha,
         settings: settings,
@@ -153,6 +170,8 @@ void main() {
       final c = readSheet(f.bytes, 'xl/worksheets/sheet1.xml');
       expect(c.values, contains('VLACHOS THEODOROS'));
       expect(c.values, isNot(contains('KEM-PAVLIDIS THEODOROS'))); // ΑΚ.
+      expect(c.values, isNot(contains('LIAKOS ALEXANDROS'))); // unticked
+      expect(c.values, contains('500.0'));
     });
 
     test('settings validation flags a non-NBG debtor IBAN', () {
