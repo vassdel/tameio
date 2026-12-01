@@ -6,13 +6,14 @@ import 'package:archive/archive.dart';
 import '../model/settings.dart';
 import '../model/report.dart';
 import '../util/format.dart';
-import '../util/translit.dart';
+import '../util/text.dart';
 import 'payment_instructions.dart';
 import 'xml_util.dart';
 
 /// Fills NBG's official «PaymentsTemplateForPainCreation.xltx» (the input of
-/// NBG's PainConv → ISO 20022 pain.001.001.09 converter) and returns it as
-/// a regular .xlsx workbook.
+/// NBG's PainConv → ISO 20022 pain.001.001.09 converter) and returns it,
+/// still as an Excel template (.xltx). Text is written in its own language
+/// (Greek stays Greek); PainConv transliterates on its own if needed.
 ///
 /// The template is edited in place, so its data validations, dropdowns,
 /// hidden «Params» sheet, styles and protection are preserved exactly.
@@ -49,12 +50,12 @@ class NbgTemplateWriter {
     _Cell text(String v) => _Cell.text(sst.indexOf(v));
 
     // Header (debtor).
-    put(1, 'C', text(toSepaText(settings.debtorName, maxLength: 70)));
+    put(1, 'C', text(cleanText(settings.debtorName, maxLength: 70)));
     put(2, 'C', text(settings.nbgClientCode.trim().toUpperCase()));
     put(3, 'C', text(sst.countryEntry(settings.debtorCountry.substring(0, 2)) ?? settings.debtorCountry));
-    put(4, 'C', text(toSepaText(settings.debtorStreet, maxLength: 70)));
-    put(5, 'C', text(toSepaText(settings.debtorNumber, maxLength: 70)));
-    put(6, 'C', text(toSepaText(settings.debtorCity, maxLength: 70)));
+    put(4, 'C', text(cleanText(settings.debtorStreet, maxLength: 70)));
+    put(5, 'C', text(cleanText(settings.debtorNumber, maxLength: 70)));
+    put(6, 'C', text(cleanText(settings.debtorCity, maxLength: 70)));
 
     final debtorIban = settings.debtorIbanFor(TargetBank.nbg);
     for (var i = 0; i < payments.length; i++) {
@@ -76,16 +77,10 @@ class NbgTemplateWriter {
       if (p.remittanceInfo.isNotEmpty) put(r, 'S', text(p.remittanceInfo));
     }
 
-    final sheetXml = _applyCells(read(sheetPath), cells);
-    final contentTypes = read('[Content_Types].xml').replaceAll(
-      'spreadsheetml.template.main+xml',
-      'spreadsheetml.sheet.main+xml',
-    );
-
+    // [Content_Types].xml is kept as-is: the output stays an .xltx template.
     final replaced = <String, String>{
-      sheetPath: sheetXml,
+      sheetPath: _applyCells(read(sheetPath), cells),
       'xl/sharedStrings.xml': sst.toXml(),
-      '[Content_Types].xml': contentTypes,
     };
 
     final out = Archive();

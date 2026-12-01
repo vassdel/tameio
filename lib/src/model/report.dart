@@ -1,5 +1,5 @@
 import '../util/iban.dart';
-import '../util/translit.dart';
+import '../util/text.dart';
 
 /// Banks for which a payment file is produced. Every other bank section
 /// in the report (e.g. SNAPPI, ΠΕΙΡΑΙΩΣ) is listed but skipped.
@@ -113,7 +113,7 @@ class PaymentRecord {
     required this.balanceCents,
     required this.status,
     required this.rawLine,
-  }) : latinName = toSepaText(nameGreek, maxLength: 70);
+  }) : beneficiaryName = cleanText(nameGreek, maxLength: 70);
 
   final int id;
   final int page;
@@ -135,8 +135,9 @@ class PaymentRecord {
   final RequestStatus status;
   final String rawLine;
 
-  /// Beneficiary name as it will be written (Latin, ≤70 chars). Editable.
-  String latinName;
+  /// Beneficiary name as it will be written: the report's name, in its own
+  /// language (≤70 chars). Editable.
+  String beneficiaryName;
 
   /// Amount typed by the user (needed for «ΟΛΑ» requests, which print 0,00).
   int? amountOverrideCents;
@@ -156,7 +157,7 @@ class PaymentRecord {
   String? get blockReason {
     if (status == RequestStatus.cancelled) return 'Ακυρωμένη αίτηση (ΑΚ.)';
     if (!ibanValid) return 'Μη έγκυρο IBAN';
-    if (latinName.trim().isEmpty) return 'Κενή επωνυμία';
+    if (beneficiaryName.trim().isEmpty) return 'Κενή επωνυμία';
     return null;
   }
 

@@ -59,11 +59,11 @@ class BankCard extends StatelessWidget {
                   const SizedBox(width: 16),
                 ],
                 Tooltip(
-                  message: _exportBlockedReason ?? 'Λήψη αρχείου XLSX για ${bank.label}',
+                  message: _exportBlockedReason ?? 'Λήψη αρχείου XLTX για ${bank.label}',
                   child: FilledButton.icon(
                     onPressed: _exportBlockedReason == null ? onExport : null,
                     icon: const Icon(Icons.download_rounded, size: 18),
-                    label: const Text('Εξαγωγή XLSX'),
+                    label: const Text('Εξαγωγή XLTX'),
                   ),
                 ),
               ],
@@ -285,11 +285,12 @@ class _RecordsTable extends StatelessWidget {
                     decoration: strike,
                   ),
                 ),
-                Text(
-                  r.latinName,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.bodySmall?.copyWith(color: AppColors.muted, decoration: strike),
-                ),
+                if (r.beneficiaryName != r.nameGreek)
+                  Text(
+                    'Στο αρχείο: ${r.beneficiaryName}',
+                    overflow: TextOverflow.ellipsis,
+                    style: t.bodySmall?.copyWith(color: AppColors.warn, decoration: strike),
+                  ),
               ],
             ),
           ),

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../model/report.dart';
 import '../model/settings.dart';
 import '../util/iban.dart';
-import '../util/translit.dart';
 import 'app.dart';
 
 /// Edits [ExportSettings]. Returns the new settings, or null if cancelled.
@@ -91,18 +90,12 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           ),
         );
 
-    Widget latinField(TextEditingController c, String label, {int max = 70, bool required = false}) {
+    Widget textField(TextEditingController c, String label, {int max = 70, bool required = false}) {
       return TextFormField(
         controller: c,
         decoration: InputDecoration(labelText: label),
         maxLength: max,
-        onChanged: (_) => setState(() {}),
         validator: (v) => required && (v == null || v.trim().isEmpty) ? 'Υποχρεωτικό' : null,
-        buildCounter: (context, {required currentLength, required isFocused, maxLength}) {
-          final latin = toSepaText(c.text);
-          if (c.text.isEmpty || latin == c.text.trim()) return null;
-          return Text('Στο αρχείο: $latin', style: t.bodySmall?.copyWith(color: AppColors.muted));
-        },
       );
     }
 
@@ -117,12 +110,12 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Αποθηκεύονται μόνο σε αυτόν τον browser. Ελληνικοί χαρακτήρες μετατρέπονται '
-                  'αυτόματα σε λατινικούς (ΕΛΟΤ 743), όπως απαιτεί η ΕΤΕ.',
+                  'Αποθηκεύονται μόνο σε αυτόν τον browser. Τα κείμενα γράφονται στο αρχείο '
+                  'όπως τα πληκτρολογείτε.',
                   style: t.bodySmall?.copyWith(color: AppColors.muted),
                 ),
                 section('Εντολέας', 'Κεφαλίδα του προτύπου ΕΤΕ (κελιά C1–C6).'),
-                latinField(_name, 'Επωνυμία εντολέα', required: true),
+                textField(_name, 'Επωνυμία εντολέα', required: true),
                 const SizedBox(height: 4),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -153,13 +146,13 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(flex: 3, child: latinField(_street, 'Οδός', required: true)),
+                    Expanded(flex: 3, child: textField(_street, 'Οδός', required: true)),
                     const SizedBox(width: 12),
-                    Expanded(child: latinField(_number, 'Αριθμός', required: true)),
+                    Expanded(child: textField(_number, 'Αριθμός', required: true)),
                   ],
                 ),
                 const SizedBox(height: 12),
-                latinField(_city, 'Πόλη / Περιοχή', required: true),
+                textField(_city, 'Πόλη / Περιοχή', required: true),
                 section(
                   'Λογαριασμοί χρέωσης εταιρείας',
                   'Ο λογαριασμός της εταιρείας σε κάθε τράπεζα από τον οποίο θα γίνουν οι πληρωμές.',

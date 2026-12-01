@@ -14,7 +14,8 @@ class XlsxColumn {
   final CellKind kind;
 }
 
-/// Minimal, dependency-free single-sheet .xlsx writer (OOXML / ECMA-376).
+/// Minimal, dependency-free single-sheet Excel writer (OOXML / ECMA-376).
+/// Produces an Excel template (.xltx).
 /// Strings go to the shared-string table (the most widely supported form);
 /// amounts are numeric cells formatted #,##0.00.
 Uint8List buildSimpleXlsx({
@@ -93,7 +94,7 @@ Uint8List buildSimpleXlsx({
         '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
         '<Default Extension="xml" ContentType="application/xml"/>'
-        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml"/>'
         '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
         '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
         '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>'

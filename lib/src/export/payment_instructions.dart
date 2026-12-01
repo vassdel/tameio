@@ -1,9 +1,10 @@
 import '../model/report.dart';
 import '../model/settings.dart';
 import '../util/format.dart';
-import '../util/translit.dart';
+import '../util/text.dart';
 
-/// One credit transfer, already in its final (Latin, length-checked) form.
+/// One credit transfer, already in its final (cleaned, length-checked) form.
+/// Names and texts keep their original language.
 /// Field names follow ISO 20022 pain.001 CdtTrfTxInf.
 class PaymentInstruction {
   const PaymentInstruction({
@@ -61,11 +62,11 @@ List<PaymentInstruction> buildInstructions(
   for (final r in section.included) {
     seq++;
     final code = r.clientCode.isEmpty ? 'R${r.id}' : r.clientCode;
-    final ref = toSepaText('$date-$code-${seq.toString().padLeft(3, '0')}', maxLength: 35);
-    final remittance = toSepaText(
+    final ref = cleanText('$date-$code-${seq.toString().padLeft(3, '0')}', maxLength: 35);
+    final remittance = cleanText(
       settings.remittanceTemplate
           .replaceAll('{XAA}', r.clientCode)
-          .replaceAll('{NAME}', r.latinName)
+          .replaceAll('{NAME}', r.beneficiaryName)
           .replaceAll('{DATE}', formatGreekDate(executionDate)),
       maxLength: 140,
     );
@@ -73,7 +74,7 @@ List<PaymentInstruction> buildInstructions(
       sequence: seq,
       instructionId: ref,
       endToEndId: ref,
-      creditorName: toSepaText(r.latinName, maxLength: 70),
+      creditorName: cleanText(r.beneficiaryName, maxLength: 70),
       creditorIban: r.iban,
       amountCents: r.amountCents,
       currency: 'EUR',

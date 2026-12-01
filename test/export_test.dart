@@ -74,7 +74,7 @@ void main() {
         executionDate: date,
       );
       dump(f);
-      expect(f.fileName, 'SEPA_ETHNIKI_20261201.xlsx');
+      expect(f.fileName, 'SEPA_ETHNIKI_20261201.xltx');
       expect(f.count, 7);
       expect(f.totalCents, 4179070);
 
@@ -82,8 +82,10 @@ void main() {
       final original = ZipDecoder().decodeBytes(template);
       expect(zip.files.map((e) => e.name).toSet(), original.files.map((e) => e.name).toSet());
       final ct = utf8.decode(zip.findFile('[Content_Types].xml')!.content);
-      expect(ct, contains('spreadsheetml.sheet.main+xml'));
-      expect(ct, isNot(contains('template.main')));
+      // Still an Excel template (.xltx), byte-identical content types.
+      expect(ct, contains('spreadsheetml.template.main+xml'));
+      expect(zip.findFile('[Content_Types].xml')!.content,
+          original.findFile('[Content_Types].xml')!.content);
       // Params sheet / validations untouched.
       expect(zip.findFile('xl/worksheets/sheet2.xml')!.content,
           original.findFile('xl/worksheets/sheet2.xml')!.content);
@@ -93,12 +95,12 @@ void main() {
 
       final c = readSheet(f.bytes, 'xl/worksheets/sheet1.xml');
       expect(c['A1'], 'Ονομασία Εντολέα'); // labels intact
-      expect(c['C1'], 'EPENDYTIKI AEPEF'); // ELOT 743: final ΕΥ → EF
+      expect(c['C1'], 'ΕΠΕΝΔΥΤΙΚΗ ΑΕΠΕΥ'); // as typed, not transliterated
       expect(c['C2'], 'SFU');
       expect(c['C3'], 'GR - GREECE');
-      expect(c['C4'], 'STADIOU');
+      expect(c['C4'], 'ΣΤΑΔΙΟΥ');
       expect(c['C5'], '10');
-      expect(c['C6'], 'ATHINA');
+      expect(c['C6'], 'ΑΘΗΝΑ');
       expect(c['J7'], 'Επωνυμία Δικαιούχου');
 
       expect(c['A9'], 'ECR');
@@ -109,14 +111,14 @@ void main() {
       expect(c['G9'], '20261201-791722-001');
       expect(c['H9'], '2898.95');
       expect(c['I9'], 'EUR');
-      expect(c['J9'], 'DASKALAKIS MARIA');
+      expect(c['J9'], 'ΔΑΣΚΑΛΑΚΗΣ ΜΑΡΙΑ'); // name as in the report
       expect(c['K9'], 'GR - GREECE');
       expect(c['P9'], 'IBAN');
       expect(c['Q9'], 'GR9201179165991423603894448');
       expect(c['S9'], 'KATATHESI PELATI 791722');
-      expect(c['J12'], 'KEM-DIMITRIOU ELENI');
+      expect(c['J12'], 'ΚΕΜ-ΔΗΜΗΤΡΙΟΥ ΕΛΕΝΗ');
       expect(c['H12'], '29679.00');
-      expect(c['J15'], 'ANGELOPOULOS AIKATERINI'); // ΓΓ → NG
+      expect(c['J15'], 'ΑΓΓΕΛΟΠΟΥΛΟΣ ΑΙΚΑΤΕΡΙΝΗ');
       expect(c.containsKey('A16'), isFalse);
 
       // F (sender reference) must be unique per file (NBG rule).
@@ -146,18 +148,20 @@ void main() {
         executionDate: date,
       );
       dump(f);
-      expect(f.fileName, 'SEPA_EUROBANK_20261201.xlsx');
+      expect(f.fileName, 'SEPA_EUROBANK_20261201.xltx');
+      final ct = utf8.decode(ZipDecoder().decodeBytes(f.bytes).findFile('[Content_Types].xml')!.content);
+      expect(ct, contains('spreadsheetml.template.main+xml'));
       final c = readSheet(f.bytes, 'xl/worksheets/sheet1.xml');
       expect(c['B1'], 'Επωνυμία Δικαιούχου (Cdtr/Nm)');
-      expect(c['B2'], 'KEM-RIGAS PANAGIOTIS');
+      expect(c['B2'], 'ΚΕΜ-ΡΗΓΑΣ ΠΑΝΑΓΙΩΤΗΣ');
       expect(c['C2'], 'GR7702623233211325072914289');
       expect(c['D2'], '20000.0');
-      expect(c['B3'], 'OIKONOMOU AIKATERINI');
+      expect(c['B3'], 'ΟΙΚΟΝΟΜΟΥ ΑΙΚΑΤΕΡΙΝΗ');
       expect(c['D3'], '190000.0');
       expect(c.keys.where((k) => k.startsWith('A')).length, 8); // header + 7
-      expect(c.values, isNot(contains('TSAKIRIS AIKATERINI'))); // ΑΚ.
-      expect(c.values, isNot(contains('CHRISTODOULOU ATHANASIOS'))); // «ΟΛΑ» unticked
-      expect(c.values, isNot(contains('GKIKAS CHRYSOULA'))); // «ΟΛΑ» unticked
+      expect(c.values, isNot(contains('ΤΣΑΚΙΡΗΣ ΑΙΚΑΤΕΡΙΝΗ'))); // ΑΚ.
+      expect(c.values, isNot(contains('ΧΡΙΣΤΟΔΟΥΛΟΥ ΑΘΑΝΑΣΙΟΣ'))); // «ΟΛΑ» unticked
+      expect(c.values, isNot(contains('ΓΚΙΚΑΣ ΧΡΥΣΟΥΛΑ'))); // «ΟΛΑ» unticked
     });
 
     test('Alpha: one «ΟΛΑ» paid with a typed amount, the other unticked', () {
@@ -172,9 +176,9 @@ void main() {
       dump(f);
       expect(f.count, 5);
       final c = readSheet(f.bytes, 'xl/worksheets/sheet1.xml');
-      expect(c.values, contains('VLACHOS THEODOROS'));
-      expect(c.values, isNot(contains('KEM-PAVLIDIS THEODOROS'))); // ΑΚ.
-      expect(c.values, isNot(contains('LIAKOS ALEXANDROS'))); // unticked
+      expect(c.values, contains('ΒΛΑΧΟΣ ΘΕΟΔΩΡΟΣ'));
+      expect(c.values, isNot(contains('ΚΕΜ-ΠΑΥΛΙΔΗΣ ΘΕΟΔΩΡΟΣ'))); // ΑΚ.
+      expect(c.values, isNot(contains('ΛΙΑΚΟΣ ΑΛΕΞΑΝΔΡΟΣ'))); // unticked
       expect(c.values, contains('500.0'));
     });
 

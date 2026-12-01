@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 import '../model/report.dart';
 import '../util/format.dart';
 import '../util/iban.dart';
-import '../util/translit.dart';
+import '../util/text.dart';
 import 'app.dart';
 
-/// Lets the user correct the Latin beneficiary name and set the amount
+/// Lets the user correct the beneficiary name and set the amount
 /// (needed for «ΟΛΑ» requests, which the report prints as 0,00).
 /// Returns true if the record was changed.
 Future<bool> showRecordDialog(BuildContext context, PaymentRecord record) async {
@@ -27,7 +27,7 @@ class _RecordDialog extends StatefulWidget {
 
 class _RecordDialogState extends State<_RecordDialog> {
   final _form = GlobalKey<FormState>();
-  late final _name = TextEditingController(text: widget.record.latinName);
+  late final _name = TextEditingController(text: widget.record.beneficiaryName);
   late final _amount = TextEditingController(
     text: widget.record.amountCents > 0 ? formatCents(widget.record.amountCents) : '',
   );
@@ -42,7 +42,7 @@ class _RecordDialogState extends State<_RecordDialog> {
   void _save() {
     if (!_form.currentState!.validate()) return;
     final r = widget.record;
-    r.latinName = toSepaText(_name.text, maxLength: 70);
+    r.beneficiaryName = cleanText(_name.text, maxLength: 70);
     final cents = parseUserAmountCents(_amount.text);
     r.amountOverrideCents = (cents == null || cents == r.reportAmountCents) ? null : cents;
     // An explicit edit means the user wants this line paid.
@@ -89,18 +89,11 @@ class _RecordDialogState extends State<_RecordDialog> {
                 controller: _name,
                 maxLength: 70,
                 decoration: const InputDecoration(
-                  labelText: 'Επωνυμία δικαιούχου στο αρχείο (λατινικά)',
+                  labelText: 'Επωνυμία δικαιούχου στο αρχείο',
                   helperText: 'Η αναφορά κόβει τα ονόματα στους ~25 χαρακτήρες.',
                 ),
-                onChanged: (_) => setState(() {}),
-                validator: (v) {
-                  final s = toSepaText(v ?? '');
-                  return s.isEmpty ? 'Υποχρεωτικό' : null;
-                },
+                validator: (v) => cleanText(v ?? '').isEmpty ? 'Υποχρεωτικό' : null,
               ),
-              if (_name.text.isNotEmpty && toSepaText(_name.text) != _name.text.trim())
-                Text('Θα γραφτεί ως: ${toSepaText(_name.text, maxLength: 70)}',
-                    style: t.bodySmall?.copyWith(color: AppColors.muted)),
               const SizedBox(height: 12),
               TextFormField(
                 controller: _amount,

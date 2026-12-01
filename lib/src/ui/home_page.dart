@@ -155,7 +155,7 @@ class _HomePageState extends State<HomePage> {
     try {
       final f = await _build(bank);
       if (f == null) return;
-      downloadBytes(f.bytes, f.fileName, Exporter.xlsxMime);
+      downloadBytes(f.bytes, f.fileName, Exporter.mimeType);
       _toast('${f.fileName}: ${f.count} πληρωμές, ${formatCents(f.totalCents)} €');
     } catch (e) {
       _toast('Σφάλμα εξαγωγής ${bank.label}: $e', error: true);

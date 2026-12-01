@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tameio/src/model/report.dart';
 import 'package:tameio/src/util/format.dart';
 import 'package:tameio/src/util/iban.dart';
-import 'package:tameio/src/util/translit.dart';
+import 'package:tameio/src/util/text.dart';
 
 void main() {
   group('IBAN', () {
@@ -36,23 +36,17 @@ void main() {
     });
   });
 
-  group('transliteration (ELOT 743)', () {
-    test('names', () {
-      expect(greekToLatin('ΚΕΜ-ΠΑΠΑΔΟΠΟΥΛΟΣ ΔΗΜΗΤΡΙΟΣ'), 'KEM-PAPADOPOULOS DIMITRIOS');
-      expect(greekToLatin('ΧΑΤΖΗΓΕΩΡΓΙΟΥ ΑΝΑΣΤΑΣΙΟΣ-ΜΑ'), 'CHATZIGEORGIOU ANASTASIOS-MA');
-      expect(greekToLatin('ΘΕΟΔΩΡΟΣ'), 'THEODOROS');
-      expect(greekToLatin('ΕΥΘΥΜΙΟΣ'), 'EFTHYMIOS');
-      expect(greekToLatin('ΕΥΑΓΓΕΛΟΣ'), 'EVANGELOS');
-      expect(greekToLatin('ΑΛΕΞΑΝΔΡΟΣ'), 'ALEXANDROS');
-      expect(greekToLatin('ΨΑΡΡΑΣ'), 'PSARRAS');
-      expect(greekToLatin('Παύλος'), 'PAVLOS');
-      expect(greekToLatin('ΜΑΪΟΣ'), 'MAIOS');
+  group('cleanText (no transliteration)', () {
+    test('keeps the original language', () {
+      expect(cleanText('ΚΕΜ-ΠΑΠΑΔΟΠΟΥΛΟΣ ΔΗΜΗΤΡΙΟΣ'), 'ΚΕΜ-ΠΑΠΑΔΟΠΟΥΛΟΣ ΔΗΜΗΤΡΙΟΣ');
+      expect(cleanText('Παύλος & Υιοί Ο.Ε.'), 'Παύλος & Υιοί Ο.Ε.');
     });
-    test('SEPA character set', () {
-      expect(toSepaText('ΑΛΦΑ ΛΟΓΙΣΤΙΚΗ  ΙΚΕ .'), 'ALFA LOGISTIKI IKE .');
-      expect(toSepaText('A & B_C "D"'), 'A + B-C D');
-      expect(isSepaText(toSepaText('Ω!@#\$%^*=~ΞΨ')), isTrue);
-      expect(toSepaText('Α' * 100, maxLength: 70), hasLength(70));
+    test('tidies whitespace and control characters', () {
+      expect(cleanText('  ΑΛΦΑ   ΛΟΓΙΣΤΙΚΗ  ΙΚΕ . '), 'ΑΛΦΑ ΛΟΓΙΣΤΙΚΗ ΙΚΕ .');
+      expect(cleanText('ΑΒ\u0007Γ\tΔ'), 'ΑΒΓ Δ');
+    });
+    test('length limit counts characters', () {
+      expect(cleanText('Ω' * 100, maxLength: 70), hasLength(70));
     });
   });
 
