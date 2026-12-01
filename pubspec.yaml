@@ -22,7 +22,9 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/templates/nbg_payments_template.xltx
+    # NBG's template is not in git: copy it here as nbg_payments_template.xltx
+    # (see assets/templates/README.md).
+    - assets/templates/
     - assets/fonts/OFL.txt
   fonts:
     - family: NotoSans

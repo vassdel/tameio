@@ -136,8 +136,15 @@ class _HomePageState extends State<HomePage> {
   Future<ExportFile?> _build(TargetBank bank) async {
     final section = _report?.sectionFor(bank);
     if (section == null) return null;
-    _template ??= (await rootBundle.load(_templateAsset)).buffer.asUint8List();
-    return Exporter(nbgTemplate: _template!).export(
+    if (bank == TargetBank.nbg && _template == null) {
+      try {
+        _template = (await rootBundle.load(_templateAsset)).buffer.asUint8List();
+      } catch (_) {
+        throw StateError('Λείπει το πρότυπο της ΕΤΕ από την εφαρμογή '
+            '($_templateAsset). Δείτε το assets/templates/README.md.');
+      }
+    }
+    return Exporter(nbgTemplate: _template ?? Uint8List(0)).export(
       section: section,
       settings: _settings,
       executionDate: _executionDate,

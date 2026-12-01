@@ -50,3 +50,6 @@ app.*.map.json
 # Client data — never commit real reports or fixtures derived from them.
 *.pdf
 test/fixtures/private/
+
+# NBG's payment template is NBG's document («RESTRICTED USE»): keep it local.
+*.xltx

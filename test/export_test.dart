@@ -35,7 +35,11 @@ Map<String, String> readSheet(Uint8List bytes, String sheetPath) {
 }
 
 void main() {
-  final template = File('assets/templates/nbg_payments_template.xltx').readAsBytesSync();
+  // NBG's template is git-ignored (see assets/templates/README.md); without it
+  // the NBG test is skipped and the other banks still run.
+  final templateFile = File('assets/templates/nbg_payments_template.xltx');
+  final template = templateFile.existsSync() ? templateFile.readAsBytesSync() : Uint8List(0);
+  final noTemplate = templateFile.existsSync() ? false : 'NBG template not present';
 
   group('export', () {
     late ParsedReport report;
@@ -118,7 +122,7 @@ void main() {
       // F (sender reference) must be unique per file (NBG rule).
       final refs = [for (var r = 9; r <= 15; r++) c['F$r']];
       expect(refs.toSet(), hasLength(7));
-    });
+    }, skip: noTemplate);
 
     test('Eurobank: refused while «ΟΛΑ» lines are ticked with 0,00', () {
       expect(

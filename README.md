@@ -50,6 +50,9 @@ web/pdf_extract.mjs  εξαγωγή κειμένου+θέσεων με pdf.js
 
 ### Build & εγκατάσταση
 
+Πρώτα τοποθετήστε το πρότυπο της ΕΤΕ στο `assets/templates/nbg_payments_template.xltx`. Δεν βρίσκεται στο repository·
+δείτε το [assets/templates/README.md](assets/templates/README.md).
+
 ```bash
 flutter pub get
 flutter test
