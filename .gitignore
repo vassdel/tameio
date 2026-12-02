@@ -5,7 +5,7 @@
 *.swp
 .DS_Store
 .atom/
-.build/
+# .build/
 .buildlog/
 .history
 .svn/
@@ -56,3 +56,5 @@ test/fixtures/private/
 example-iso*.xlsx
 assets/templates/*
 !assets/templates/README.md
+
+test.txt
