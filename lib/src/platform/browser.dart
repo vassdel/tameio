@@ -6,7 +6,14 @@ import 'dart:async';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
+import 'package:flutter/widgets.dart';
 import 'package:web/web.dart' as web;
+
+import 'types.dart';
+
+const String storageHint = 'Αποθηκεύονται μόνο σε αυτόν τον browser.';
+const String localProcessingHint =
+    'Το PDF διαβάζεται μέσα στον browser. Τίποτα δεν αποστέλλεται σε διακομιστή.';
 
 @JS('tameioExtractPdfText')
 external JSPromise<JSString> _extractPdfText(JSUint8Array bytes);
@@ -27,51 +34,47 @@ Future<String> extractPdfTextJson(Uint8List bytes) async {
   return result.toDart;
 }
 
-class PickedFile {
-  const PickedFile(this.name, this.bytes);
-  final String name;
-  final Uint8List bytes;
-}
-
 Future<PickedFile> _read(web.File f) async {
   final buffer = await f.arrayBuffer().toDart;
   return PickedFile(f.name, buffer.toDart.asUint8List());
 }
 
-/// Opens the browser's file dialog for a single PDF. Null if cancelled.
-Future<PickedFile?> pickPdfFile() {
-  final completer = Completer<PickedFile?>();
+Future<List<PickedFile>> _readAll(web.FileList files) =>
+    Future.wait([for (var i = 0; i < files.length; i++) _read(files.item(i)!)]);
+
+/// Opens the browser's file dialog for one or more PDFs. Empty if cancelled.
+Future<List<PickedFile>> pickPdfFiles() {
+  final completer = Completer<List<PickedFile>>();
   final input = web.HTMLInputElement()
     ..type = 'file'
+    ..multiple = true
     ..accept = '.pdf,application/pdf';
   input.addEventListener(
     'change',
     ((web.Event _) {
       final files = input.files;
       if (files == null || files.length == 0) {
-        if (!completer.isCompleted) completer.complete(null);
+        if (!completer.isCompleted) completer.complete(const []);
         return;
       }
-      _read(files.item(0)!).then(completer.complete, onError: completer.completeError);
+      _readAll(files).then(completer.complete, onError: completer.completeError);
     }).toJS,
   );
   input.addEventListener(
     'cancel',
     ((web.Event _) {
-      if (!completer.isCompleted) completer.complete(null);
+      if (!completer.isCompleted) completer.complete(const []);
     }).toJS,
   );
   input.click();
   return completer.future;
 }
 
-/// Page-wide drag & drop of files. Calls [onHover] while a file is dragged
-/// over the window and [onDrop] with the first dropped file.
-class WindowFileDrop {
-  WindowFileDrop({required this.onHover, required this.onDrop});
+class _WindowFileDrop {
+  _WindowFileDrop({required this.onHover, required this.onDrop});
 
   final void Function(bool hovering) onHover;
-  final void Function(PickedFile file) onDrop;
+  final void Function(List<PickedFile> files) onDrop;
 
   int _depth = 0;
   final List<(String, JSFunction)> _listeners = [];
@@ -111,7 +114,7 @@ class WindowFileDrop {
       onHover(false);
       final files = e.dataTransfer?.files;
       if (files != null && files.length > 0) {
-        _read(files.item(0)!).then(onDrop);
+        _readAll(files).then(onDrop);
       }
     });
   }
@@ -124,18 +127,70 @@ class WindowFileDrop {
   }
 }
 
-/// Triggers a browser download of [bytes].
-void downloadBytes(Uint8List bytes, String fileName, String mimeType) {
-  final blob = web.Blob([bytes.toJS].toJS, web.BlobPropertyBag(type: mimeType));
+/// Page-wide drag & drop of files. Calls [onHover] while files are dragged
+/// over the window and [onDrop] with the dropped files.
+class FileDropRegion extends StatefulWidget {
+  const FileDropRegion({super.key, required this.onHover, required this.onDrop, required this.child});
+
+  final void Function(bool hovering) onHover;
+  final void Function(List<PickedFile> files) onDrop;
+  final Widget child;
+
+  @override
+  State<FileDropRegion> createState() => _FileDropRegionState();
+}
+
+class _FileDropRegionState extends State<FileDropRegion> {
+  late final _WindowFileDrop _drop = _WindowFileDrop(
+    onHover: (h) => widget.onHover(h),
+    onDrop: (f) => widget.onDrop(f),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _drop.attach();
+  }
+
+  @override
+  void dispose() {
+    _drop.detach();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+void _download(OutputFile file) {
+  final blob = web.Blob([file.bytes.toJS].toJS, web.BlobPropertyBag(type: file.mimeType));
   final url = web.URL.createObjectURL(blob);
   final a = web.HTMLAnchorElement()
     ..href = url
-    ..download = fileName
+    ..download = file.name
     ..style.display = 'none';
   web.document.body!.append(a);
   a.click();
   a.remove();
   Timer(const Duration(seconds: 5), () => web.URL.revokeObjectURL(url));
+}
+
+/// Triggers a browser download of [file]. Always true: a browser download
+/// cannot be cancelled from here.
+Future<bool> saveFile(OutputFile file) async {
+  _download(file);
+  return true;
+}
+
+/// Downloads all [files]. Returns the destination to show the user (empty:
+/// the browser's own downloads folder).
+Future<String?> saveFiles(List<OutputFile> files) async {
+  for (var i = 0; i < files.length; i++) {
+    // Browsers throttle bursts of downloads; space them out a little.
+    if (i > 0) await Future<void>.delayed(const Duration(milliseconds: 600));
+    _download(files[i]);
+  }
+  return '';
 }
 
 String? loadLocal(String key) => web.window.localStorage.getItem(key);

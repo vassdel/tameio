@@ -13,6 +13,9 @@ dependencies:
     sdk: flutter
   archive: ^4.0.7
   web: ^1.1.1
+  file_selector: ^1.1.0
+  desktop_drop: ^0.8.4
+  webview_windows: ^0.4.0
 
 dev_dependencies:
   flutter_test:
@@ -26,6 +29,11 @@ flutter:
     # (see assets/templates/README.md).
     - assets/templates/
     - assets/fonts/OFL.txt
+    # pdf.js for the Windows app: loaded from disk by a hidden WebView2
+    # (lib/src/platform/platform_io.dart). The web app uses web/ directly.
+    - web/pdf_host.html
+    - web/pdf_extract.mjs
+    - web/pdfjs/
   fonts:
     - family: NotoSans
       fonts:

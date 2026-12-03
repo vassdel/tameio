@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../export/alpha_xml_writer.dart';
 import '../model/report.dart';
 import '../model/settings.dart';
 import '../util/format.dart';
@@ -14,20 +15,31 @@ class BankCard extends StatelessWidget {
     super.key,
     required this.bank,
     required this.section,
+    required this.fileName,
     required this.settingsProblems,
     required this.fileFormat,
     required this.onChanged,
     required this.onExport,
+    this.onExportXml,
     required this.onOpenSettings,
+    required this.onPickFile,
+    required this.onRemove,
   });
 
   final TargetBank bank;
+  /// Null until a PDF of this bank is loaded.
   final BankSection? section;
+  final String? fileName;
   final List<String> settingsProblems;
   final ExportFormat fileFormat;
   final VoidCallback onChanged;
   final VoidCallback onExport;
+
+  /// Set for the bank that also offers a SEPA XML file (Alpha Bank).
+  final VoidCallback? onExportXml;
   final VoidCallback onOpenSettings;
+  final VoidCallback? onPickFile;
+  final VoidCallback onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -51,7 +63,8 @@ class BankCard extends StatelessWidget {
                     children: [
                       Text(bank.label, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
                       Text(
-                        s?.heading ?? bank.fullName,
+                        s == null ? bank.fullName : '$fileName · ${s.heading}',
+                        overflow: TextOverflow.ellipsis,
                         style: t.bodySmall?.copyWith(color: AppColors.muted),
                       ),
                     ],
@@ -59,9 +72,28 @@ class BankCard extends StatelessWidget {
                 ),
                 if (s != null) ...[
                   _ReconcilePill(s),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    tooltip: 'Αφαίρεση του PDF',
+                    onPressed: onRemove,
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                  ),
+                  const SizedBox(width: 8),
                 ],
-                Tooltip(
+                if (s != null && onExportXml != null) ...[
+                  Tooltip(
+                    message: _xmlBlockedReason ??
+                        'Λήψη αρχείου SEPA XML για το Alpha Web Banking (μόνο προς λογαριασμούς Alpha Bank). '
+                            'Η ημερομηνία εκτέλεσης ορίζεται στο Web Banking, όχι στο αρχείο.',
+                    child: OutlinedButton.icon(
+                      onPressed: _xmlBlockedReason == null ? onExportXml : null,
+                      icon: const Icon(Icons.code_rounded, size: 18),
+                      label: const Text('Εξαγωγή XML'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (s != null) Tooltip(
                   message: _exportBlockedReason ?? 'Λήψη αρχείου ${fileFormat.label} για ${bank.label}',
                   child: FilledButton.icon(
                     onPressed: _exportBlockedReason == null ? onExport : null,
@@ -73,11 +105,19 @@ class BankCard extends StatelessWidget {
             ),
           ),
           if (s == null)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, 20),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
               child: Notice(
                 tone: Tone.neutral,
-                children: [Text('Δεν υπάρχουν αιτήσεις για αυτή την τράπεζα στο αρχείο.')],
+                action: OutlinedButton.icon(
+                  onPressed: onPickFile,
+                  icon: const Icon(Icons.folder_open_rounded, size: 18),
+                  label: const Text('Επιλογή PDF'),
+                ),
+                children: [
+                  Text('Δεν έχει φορτωθεί PDF για την ${bank.label}. '
+                      'Σύρετε το εδώ ή επιλέξτε το· αν δεν υπάρχουν πληρωμές, αφήστε το κενό.'),
+                ],
               ),
             )
           else ...[
@@ -94,12 +134,6 @@ class BankCard extends StatelessWidget {
                     value: '${formatCents(s.includedTotalCents)} €',
                     valueColor: AppColors.navy,
                   ),
-                  if (_count(s, (r) => r.status == RequestStatus.cancelled) > 0)
-                    Stat(
-                      label: 'Ακυρωμένες (ΑΚ.)',
-                      value: '${_count(s, (r) => r.status == RequestStatus.cancelled)}',
-                      valueColor: AppColors.muted,
-                    ),
                   if (s.missingAmount.isNotEmpty)
                     Stat(
                       label: 'Επιλεγμένες χωρίς ποσό',
@@ -117,8 +151,8 @@ class BankCard extends StatelessWidget {
                   children: [
                     Text(
                       s.missingAmount.length == 1
-                          ? '1 επιλεγμένη αίτηση «ΟΛΑ» έχει ποσό 0,00.'
-                          : '${s.missingAmount.length} επιλεγμένες αιτήσεις «ΟΛΑ» έχουν ποσό 0,00.',
+                          ? '1 επιλεγμένη γραμμή έχει ποσό 0,00.'
+                          : '${s.missingAmount.length} επιλεγμένες γραμμές έχουν ποσό 0,00.',
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                     const Text('Συμπληρώστε το ποσό με το κουμπί «Ποσό» ή αποεπιλέξτε τη γραμμή '
@@ -146,16 +180,21 @@ class BankCard extends StatelessWidget {
 
   String? get _exportBlockedReason {
     final s = section;
-    if (s == null) return 'Δεν υπάρχουν αιτήσεις';
+    if (s == null) return 'Δεν έχει φορτωθεί PDF';
     if (s.included.isEmpty) return 'Δεν έχει επιλεγεί καμία γραμμή';
     if (s.missingAmount.isNotEmpty) {
-      return 'Συμπληρώστε ποσό ή αποεπιλέξτε ${s.missingAmount.length} γραμμές «ΟΛΑ»';
+      return 'Συμπληρώστε ποσό ή αποεπιλέξτε ${s.missingAmount.length} γραμμές με 0,00';
     }
     if (settingsProblems.isNotEmpty) return settingsProblems.first;
     return null;
   }
 
-  static int _count(BankSection s, bool Function(PaymentRecord) f) => s.records.where(f).length;
+  String? get _xmlBlockedReason {
+    final blocked = _exportBlockedReason;
+    if (blocked != null) return blocked;
+    final problems = AlphaXmlWriter.problemsFor(section!);
+    return problems.isEmpty ? null : problems.first;
+  }
 }
 
 class _BankBadge extends StatelessWidget {
@@ -193,14 +232,14 @@ class _ReconcilePill extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = section;
     final total = s.reportedTotalCents == null ? '—' : '${formatCents(s.reportedTotalCents!)} €';
-    final details = 'Αναφορά: ${s.reportedCount ?? '—'} γραμμές, $total\n'
+    final details = 'Αναφορά: ΣΥΝΟΛΟ $total\n'
         'Διαβάστηκαν: ${s.records.length} γραμμές, ${formatCents(s.parsedTotalCents)} €';
     return Tooltip(
       message: details,
       child: switch (s.reconciles) {
-        true => const Pill('Συμφωνεί με τα σύνολα αναφοράς', tone: Tone.ok, icon: Icons.verified_outlined),
-        false => const Pill('Διαφορά με τα σύνολα αναφοράς', tone: Tone.error, icon: Icons.error_outline),
-        null => const Pill('Χωρίς σύνολα αναφοράς', tone: Tone.warn, icon: Icons.help_outline),
+        true => const Pill('Συμφωνεί με το ΣΥΝΟΛΟ αναφοράς', tone: Tone.ok, icon: Icons.verified_outlined),
+        false => const Pill('Διαφορά με το ΣΥΝΟΛΟ αναφοράς', tone: Tone.error, icon: Icons.error_outline),
+        null => const Pill('Χωρίς ΣΥΝΟΛΟ αναφοράς', tone: Tone.warn, icon: Icons.help_outline),
       },
     );
   }
@@ -235,10 +274,10 @@ class _RecordsTable extends StatelessWidget {
             columns: const [
               DataColumn(label: Text('Δικαιούχος')),
               DataColumn(label: Text('ΧΑΑ')),
+              DataColumn(label: Text('ΥΠΟΚ.')),
               DataColumn(label: Text('IBAN')),
-              DataColumn(label: Text('Αίτηση')),
               DataColumn(label: Text('Ποσό (€)'), numeric: true),
-              DataColumn(label: Text('Κατάσταση')),
+              DataColumn(label: Text('Έλεγχος')),
               DataColumn(label: Text('')),
             ],
             rows: [
@@ -251,9 +290,7 @@ class _RecordsTable extends StatelessWidget {
   }
 
   DataRow _row(BuildContext context, TextTheme t, PaymentRecord r) {
-    final cancelled = r.status == RequestStatus.cancelled;
     final dim = !r.included;
-    final strike = cancelled ? TextDecoration.lineThrough : null;
     final textColor = dim ? AppColors.muted : null;
 
     final problems = [if (r.blockReason != null) r.blockReason!, ...r.notes];
@@ -264,7 +301,6 @@ class _RecordsTable extends StatelessWidget {
 
     return DataRow(
       selected: r.included,
-      color: cancelled ? const WidgetStatePropertyAll(Color(0xFFF7F8FA)) : null,
       onSelectChanged: r.canInclude
           ? (v) {
               r.includeOverride = v ?? false;
@@ -285,20 +321,20 @@ class _RecordsTable extends StatelessWidget {
                   style: t.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                     color: textColor,
-                    decoration: strike,
                   ),
                 ),
                 if (r.beneficiaryName != r.nameGreek)
                   Text(
                     'Στο αρχείο: ${r.beneficiaryName}',
                     overflow: TextOverflow.ellipsis,
-                    style: t.bodySmall?.copyWith(color: AppColors.warn, decoration: strike),
+                    style: t.bodySmall?.copyWith(color: AppColors.warn),
                   ),
               ],
             ),
           ),
         ),
         DataCell(Text(r.clientCode, style: TextStyle(color: textColor, fontFeatures: tabularFigures))),
+        DataCell(Text(r.branch, style: TextStyle(color: textColor, fontFeatures: tabularFigures))),
         DataCell(
           Row(
             mainAxisSize: MainAxisSize.min,
@@ -309,7 +345,6 @@ class _RecordsTable extends StatelessWidget {
                   color: textColor,
                   fontFeatures: tabularFigures,
                   letterSpacing: 0.2,
-                  decoration: strike,
                 ),
               ),
               const SizedBox(width: 6),
@@ -324,9 +359,8 @@ class _RecordsTable extends StatelessWidget {
             ],
           ),
         ),
-        DataCell(Text(r.requestType, style: TextStyle(color: textColor))),
         DataCell(
-          !cancelled && r.blockReason == null && !r.hasAmount
+          r.blockReason == null && !r.hasAmount
               ? OutlinedButton.icon(
                   onPressed: edit,
                   icon: const Icon(Icons.edit_outlined, size: 16),
@@ -354,7 +388,6 @@ class _RecordsTable extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                         color: textColor,
                         fontFeatures: tabularFigures,
-                        decoration: strike,
                       ),
                     ),
                   ],
@@ -364,12 +397,10 @@ class _RecordsTable extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              switch (r.status) {
-                RequestStatus.active => const Pill('ΕΝ.', tone: Tone.ok),
-                RequestStatus.cancelled => const Pill('ΑΚ. · παραλείπεται', tone: Tone.neutral),
-                RequestStatus.unknown => const Pill('Άγνωστη', tone: Tone.warn),
-              },
-              if (problems.isNotEmpty && !cancelled) ...[
+              if (problems.isEmpty)
+                const Pill('ΟΚ', tone: Tone.ok)
+              else ...[
+                Pill(r.blockReason ?? 'Προσοχή', tone: r.blockReason != null ? Tone.error : Tone.warn),
                 const SizedBox(width: 6),
                 Tooltip(
                   message: problems.join('\n'),
@@ -384,13 +415,11 @@ class _RecordsTable extends StatelessWidget {
           ),
         ),
         DataCell(
-          cancelled
-              ? const SizedBox.shrink()
-              : IconButton(
-                  tooltip: 'Επεξεργασία',
-                  onPressed: edit,
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                ),
+          IconButton(
+            tooltip: 'Επεξεργασία',
+            onPressed: edit,
+            icon: const Icon(Icons.edit_outlined, size: 18),
+          ),
         ),
       ],
     );

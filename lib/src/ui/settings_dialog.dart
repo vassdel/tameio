@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../model/report.dart';
 import '../model/settings.dart';
+import '../platform/platform.dart';
 import '../util/iban.dart';
 import 'app.dart';
 
@@ -111,8 +112,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Αποθηκεύονται μόνο σε αυτόν τον browser. Τα κείμενα γράφονται στο αρχείο '
-                  'όπως τα πληκτρολογείτε.',
+                  '$storageHint Τα κείμενα γράφονται στο αρχείο όπως τα πληκτρολογείτε.',
                   style: t.bodySmall?.copyWith(color: AppColors.muted),
                 ),
                 section('Εντολέας', 'Επωνυμία: ΕΤΕ (κελί C1) και Alpha (στήλη «Επωνυμία Εντολέα»). '

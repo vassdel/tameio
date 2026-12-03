@@ -31,6 +31,9 @@ migrate_working_dir/
 .pub-cache/
 .pub/
 # /build/
+# Windows build and installer contain the banks' templates: never commit.
+/build/windows/
+/dist/
 /coverage/
 
 # Symbolication related

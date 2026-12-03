@@ -1,8 +1,8 @@
 import '../util/iban.dart';
 import '../util/text.dart';
 
-/// Banks for which a payment file is produced. Every other bank section
-/// in the report (e.g. SNAPPI, ΠΕΙΡΑΙΩΣ) is listed but skipped.
+/// Banks for which a payment file is produced. A report of any other bank
+/// (e.g. SNAPPI, ΠΕΙΡΑΙΩΣ) is refused.
 enum TargetBank {
   eurobank(
     label: 'Eurobank',
@@ -41,86 +41,41 @@ enum TargetBank {
 
   /// Maps a section heading of the report to a target bank (or null = skip).
   static TargetBank? fromHeading(String heading) {
-    final h = _fold(heading);
-    if (h.contains('EUROBANK') || h.contains('ΓΙΟΥΡΟΜΠΑΝΚ')) return TargetBank.eurobank;
-    if (h.contains('ΑΛΦΑ') || h.contains('ALPHA')) return TargetBank.alpha;
-    if (h.contains('ΕΘΝΙΚΗ') || h.contains('NATIONAL BANK')) return TargetBank.nbg;
+    final h = foldLookalikes(heading);
+    bool has(String keyword) => h.contains(foldLookalikes(keyword));
+    if (has('EUROBANK') || has('ΓΙΟΥΡΟΜΠΑΝΚ')) return TargetBank.eurobank;
+    // The Alpha report prints the bank as «ΤΡΑΠΕΖΑ ΠΙΣΤΕΩΣ <κωδικός>», without
+    // «ΑΛΦΑ» (its old name, «Άλφα Τράπεζα Πίστεως»).
+    if (has('ΑΛΦΑ') || has('ALPHA') || has('ΤΡΑΠΕΖΑ ΠΙΣΤΕΩΣ')) return TargetBank.alpha;
+    if (has('ΕΘΝΙΚΗ') || has('NATIONAL BANK')) return TargetBank.nbg;
     return null;
   }
-
-  static String _fold(String s) {
-    const accents = {'Ά': 'Α', 'Έ': 'Ε', 'Ή': 'Η', 'Ί': 'Ι', 'Ό': 'Ο', 'Ύ': 'Υ', 'Ώ': 'Ω'};
-    final up = s.toUpperCase();
-    final b = StringBuffer();
-    for (final r in up.runes) {
-      final c = String.fromCharCode(r);
-      b.write(accents[c] ?? c);
-    }
-    return b.toString();
-  }
-}
-
-/// Value of the "Αίτηση / Ενεργό" column.
-enum RequestStatus {
-  /// "EN." — active request, to be paid.
-  active,
-
-  /// "AK." — cancelled request, must be skipped.
-  cancelled,
-
-  /// Missing or unrecognised; needs a human decision.
-  unknown;
-
-  static RequestStatus parse(String? raw) {
-    if (raw == null) return RequestStatus.unknown;
-    // Normalise Greek look-alike letters (Ε/Ν/Α/Κ) to Latin.
-    const lookalike = {'Ε': 'E', 'Ν': 'N', 'Α': 'A', 'Κ': 'K'};
-    final b = StringBuffer();
-    for (final r in raw.toUpperCase().runes) {
-      final c = String.fromCharCode(r);
-      b.write(lookalike[c] ?? c);
-    }
-    final s = b.toString().replaceAll(RegExp(r'[^A-Z]'), '');
-    if (s == 'EN') return RequestStatus.active;
-    if (s == 'AK') return RequestStatus.cancelled;
-    return RequestStatus.unknown;
-  }
-
-  String get label => switch (this) {
-        RequestStatus.active => 'ΕΝ.',
-        RequestStatus.cancelled => 'ΑΚ.',
-        RequestStatus.unknown => '—',
-      };
 }
 
 /// One line of the report. Parsed fields are final; the fields the user may
-/// adjust in the UI (amount for «ΟΛΑ» requests, Latin name, inclusion) are
-/// mutable.
+/// adjust in the UI (amount, beneficiary name, inclusion) are mutable.
 class PaymentRecord {
   PaymentRecord({
     required this.id,
     required this.page,
     required this.bankHeading,
-    required this.registrationDate,
     required this.paymentDate,
-    required this.user,
     required this.branch,
     required this.clientCode,
     required this.nameGreek,
     required this.iban,
-    required this.requestType,
     required this.reportAmountCents,
-    required this.balanceCents,
-    required this.status,
     required this.rawLine,
   }) : beneficiaryName = cleanText(nameGreek, maxLength: 70);
 
   final int id;
   final int page;
   final String bankHeading;
-  final DateTime? registrationDate;
+
+  /// Date of the group the line belongs to.
   final DateTime? paymentDate;
-  final String user;
+
+  /// Column «ΥΠΟΚ.».
   final String branch;
 
   /// Client code (column «ΧΑΑ»).
@@ -128,47 +83,39 @@ class PaymentRecord {
   final String nameGreek;
   final String iban;
 
-  /// «ΠΟΣΟ» (fixed amount) or «ΟΛΑ» (whole available balance).
-  final String requestType;
+  /// Column «ΠΛΗΡΩΜΗ(EURO)».
   final int reportAmountCents;
-  final int balanceCents;
-  final RequestStatus status;
   final String rawLine;
 
   /// Beneficiary name as it will be written: the report's name, in its own
   /// language (≤70 chars). Editable.
   String beneficiaryName;
 
-  /// Amount typed by the user (needed for «ΟΛΑ» requests, which print 0,00).
+  /// Amount typed by the user instead of the report's.
   int? amountOverrideCents;
 
-  /// User's explicit include/exclude choice; null = use the default rule.
+  /// User's explicit include/exclude choice; null = included when possible.
   bool? includeOverride;
 
-  /// Extra notes from the parser (e.g. IBAN reconstructed, bank mismatch).
+  /// Extra notes from the parser (e.g. bank mismatch, possible duplicate).
   final List<String> notes = [];
 
-  bool get isWholeBalance => requestType.toUpperCase().contains('ΟΛΑ');
   bool get ibanValid => isValidIban(iban);
   int get amountCents => amountOverrideCents ?? reportAmountCents;
   bool get hasAmount => amountCents > 0;
 
   /// Hard blocks: these can never be exported.
   String? get blockReason {
-    if (status == RequestStatus.cancelled) return 'Ακυρωμένη αίτηση (ΑΚ.)';
     if (!ibanValid) return 'Μη έγκυρο IBAN';
     if (beneficiaryName.trim().isEmpty) return 'Κενή επωνυμία';
     return null;
   }
 
-  /// The user may tick/untick the line. A 0,00 amount («ΟΛΑ») does not block
-  /// ticking; it blocks the export until an amount is typed or it is unticked.
+  /// The user may tick/untick the line. A 0,00 amount does not block ticking;
+  /// it blocks the export until an amount is typed or the line is unticked.
   bool get canInclude => blockReason == null;
 
-  /// Active requests start ticked, including «ΟΛΑ» lines with no amount yet.
-  bool get defaultIncluded => canInclude && status == RequestStatus.active;
-
-  bool get included => canInclude && (includeOverride ?? defaultIncluded);
+  bool get included => canInclude && (includeOverride ?? true);
 
   /// Ticked for export but still 0,00: the user must type an amount or untick.
   bool get needsAmount => included && !hasAmount;
@@ -182,21 +129,13 @@ class BankSection {
   final TargetBank? bank;
   final List<PaymentRecord> records = [];
 
-  /// «ΣΥΝΟΛΟ ΤΡΑΠΕΖΑΣ» printed on the report (all lines, incl. ΑΚ.).
+  /// «ΣΥΝΟΛΟ:» printed on the report for this bank.
   int? reportedTotalCents;
-
-  /// «ΑΡΙΘΜΟΣ ΠΕΛΑΤΩΝ» printed on the report.
-  int? reportedCount;
 
   int get parsedTotalCents => records.fold(0, (a, r) => a + r.reportAmountCents);
 
-  /// True when what we parsed adds up to the report's own footer.
-  bool? get reconciles {
-    if (reportedTotalCents == null && reportedCount == null) return null;
-    final totalOk = reportedTotalCents == null || reportedTotalCents == parsedTotalCents;
-    final countOk = reportedCount == null || reportedCount == records.length;
-    return totalOk && countOk;
-  }
+  /// True when what we parsed adds up to the report's own total.
+  bool? get reconciles => reportedTotalCents == null ? null : reportedTotalCents == parsedTotalCents;
 
   List<PaymentRecord> get included => records.where((r) => r.included).toList();
 

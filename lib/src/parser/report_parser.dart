@@ -1,115 +1,108 @@
 import '../model/report.dart';
 import '../util/format.dart';
 import '../util/iban.dart';
+import '../util/text.dart';
 import 'pdf_items.dart';
 
-/// Deterministic, layout-aware parser for the «ΑΙΤΗΣΕΙΣ ΚΑΤΑΘΕΣΕΩΝ ΣΕ
-/// ΠΕΛΑΤΕΣ» report. No ML involved: it relies on the report's fixed layout.
+/// Deterministic, layout-aware parser for the payment list (no title; columns
+/// «ΧΑΑ · ΥΠΟΚ. · ΟΝΟΜΑΤΟΠΩΝΥΜΟ · ΛΟΓΑΡΙΑΣΜΟΣ · ΠΛΗΡΩΜΗ(EURO)»), one PDF per
+/// bank. No ML involved: it relies on the report's fixed layout.
 ///
-/// Per page:
-///  1. The column header line contains «Επωνυμία»; the text line right above
-///     it is the bank heading (e.g. «EFG EUROBANK ERGASIAS AE»).
-///  2. Each record starts with a date in the «Εγγραφή» column. All items on
-///     (about) the same baseline form the record line, read left → right.
-///  3. IBANs wrap: the last characters sit on the next line(s), inside the
-///     IBAN's horizontal span. They are appended until the IBAN reaches the
-///     official length for its country, then the mod-97 check is applied.
-///  4. «ΣΥΝΟΛΟ ΤΡΑΠΕΖΑΣ» / «ΑΡΙΘΜΟΣ ΠΕΛΑΤΩΝ» footers are captured so the
-///     result can be reconciled against the report's own totals.
+/// Items are grouped into text lines by baseline and each line is read as a
+/// whole, so the result does not depend on how pdf.js cuts a line into items:
+///  1. A line starting with a dd/mm/yyyy date opens a group: the date is the
+///     payment date, and what follows the numeric codes is the bank heading
+///     (e.g. «EΘΝΙΚΗ 47188878 ΣΤΑΔΙΟΥ 38»).
+///  2. A record line is «ΧΑΑ ΥΠΟΚ. name IBAN amount». The IBAN is printed
+///     whole; every line is a payment of the printed amount.
+///  3. «ΣΥΝΟΛΟ:» closes the group and is reconciled against the lines read.
+///
+/// The previous report («ΑΙΤΗΣΕΙΣ ΚΑΤΑΘΕΣΕΩΝ ΣΕ ΠΕΛΑΤΕΣ», all banks in one
+/// PDF) is recognised only to be refused with a clear message.
 class ReportParser {
-  /// Items within this vertical distance belong to the same line. The user
-  /// name is printed ~1.6pt above the baseline; the IBAN continuation ~10pt
-  /// below, so 3pt separates them safely.
-  static const double lineTolerance = 3.0;
+  /// Baselines of one row differ by up to ~2.3pt (the amount is set in a
+  /// larger font); rows are ~14pt apart.
+  static const double lineTolerance = 4.0;
 
-  static final _date = RegExp(r'^\d{2}/\d{2}/\d{2}(\d{2})?$');
-  static final _ibanStart = RegExp(r'([A-Z]{2}\d{2}[A-Z0-9]{6,})');
-  static final _ibanTail = RegExp(r'^[A-Z0-9]{1,30}$');
+  // 03/12/2026 38 1 1001 7 EΘΝΙΚΗ 47188878 ΣΤΑΔΙΟΥ 38
+  static final _group = RegExp(r'^(\d{2}/\d{2}/\d{4})\s+(?:\d+\s+)*(\S.*)$');
 
-  // 30/11/26 01/12/26 <user Br ΧΑΑ name> GR.. ΠΟΣΟ 20.000,00 59.379,87 EN.
-  static final _row = RegExp(
-    r'^(\d{2}/\d{2}/\d{2,4})\s+(\d{2}/\d{2}/\d{2,4})\s+(.*?)\s*'
-    r'\b([A-Z]{2}\d{2}[A-Z0-9]{6,})\s+(\S+)\s+'
-    r'(-?[\d.]+,\d{2})\s+(-?[\d.]+,\d{2})(?:\s+(\S+))?\s*$',
-  );
+  // 332002 118 <name> GR.. 25.547,70 (name and IBAN are split afterwards)
+  static final _row = RegExp(r'^(\d+)\s+(?:(\d+)\s+)?(.*?)\s*(-?\d[\d.]*,\d{2})$');
+  static final _nameIban = RegExp(r'^(.*?)\s*\b([A-Z]{2}\d{2}[A-Z0-9]{6,30})$');
+  static final _nameColumn = foldLookalikes('ΟΝΟΜΑΤΟΠΩΝΥΜΟ');
+  static final _total = RegExp('^${foldLookalikes('ΣΥΝΟΛΟ')}\\s*:?\\s*(-?\\d[\\d.]*,\\d{2})\$');
 
-  // <user> <Br> <ΧΑΑ> <name>; name normally starts with a non-digit.
-  static final _middleStrict = RegExp(r'^(?:(.*?)\s+)?(\d+)\s+(\d+)\s+([^\d\s].*)$');
-  static final _middleLoose = RegExp(r'^(?:(.*?)\s+)?(\d+)\s+(\d+)\s+(\S.*)$');
+  static const oldReportMessage =
+      'Η αναφορά «Αιτήσεις καταθέσεων σε πελάτες» δεν υποστηρίζεται πλέον. '
+      'Χρησιμοποιήστε την αναφορά πληρωμών ανά τράπεζα '
+      '(στήλες ΧΑΑ, ΥΠΟΚ., ΟΝΟΜΑΤΟΠΩΝΥΜΟ, ΛΟΓΑΡΙΑΣΜΟΣ, ΠΛΗΡΩΜΗ).';
 
+  /// Throws a [FormatException] for the previous report layout.
   ParsedReport parse(PdfDocumentText doc) {
+    final isOldReport = doc.pages.any((p) => p.items.any((i) => i.text.contains('Επωνυμία') || i.text.contains('ΑΙΤΗΣΕΙΣ')));
+    if (isOldReport) throw const FormatException(oldReportMessage);
+
     final sections = <String, BankSection>{};
     final warnings = <String>[];
-    DateTime? dateFrom;
-    DateTime? dateTo;
+    final dates = <DateTime>[];
     var nextId = 1;
     BankSection? current;
+    DateTime? currentDate;
 
     for (final page in doc.pages) {
-      final items = [...page.items]..sort((a, b) {
-          final dy = a.y.compareTo(b.y);
-          return dy != 0 ? dy : a.x.compareTo(b.x);
-        });
-      if (items.isEmpty) continue;
-
-      dateFrom ??= _labelledDate(items, 'ΑΠΟ:');
-      dateTo ??= _labelledDate(items, 'ΕΩΣ:');
-
-      // 1. Header + bank heading.
-      final header = _firstWhere(items, (i) => i.text == 'Επωνυμία');
-      double headerY;
-      if (header != null) {
-        headerY = header.y;
-        final heading = _lineAbove(items, header.y);
-        if (heading != null && heading.isNotEmpty) {
-          final key = _normalizeHeading(heading);
-          current = sections.putIfAbsent(key, () => BankSection(heading));
+      // Between the column header and «ΣΥΝΟΛΟ:» every line must be a record.
+      var inTable = false;
+      for (final line in _textLines(page.items)) {
+        final group = _group.firstMatch(line);
+        if (group != null && RegExp(r'[^\d\s]').hasMatch(group.group(2)!)) {
+          final heading = group.group(2)!.trim();
+          current = sections.putIfAbsent(_normalizeHeading(heading), () => BankSection(heading));
+          currentDate = parseGreekDate(group.group(1)!);
+          if (currentDate != null) dates.add(currentDate);
+          inTable = false;
+          continue;
         }
-      } else {
-        headerY = double.negativeInfinity;
-      }
-
-      // 2. Record anchors: dates in the «Εγγραφή» column.
-      final colRegistration = _firstWhere(items, (i) => i.text == 'Εγγραφή');
-      final anchorMaxX = colRegistration != null ? colRegistration.x + 15 : 60.0;
-      final anchors = items
-          .where((i) => _date.hasMatch(i.text) && i.x <= anchorMaxX && i.y > headerY + lineTolerance)
-          .toList();
-
-      if (anchors.isNotEmpty && current == null) {
-        warnings.add('Σελίδα ${page.number}: βρέθηκαν εγγραφές χωρίς τίτλο τράπεζας — αγνοήθηκαν.');
-      }
-
-      for (var k = 0; k < anchors.length && current != null; k++) {
-        final a = anchors[k];
-        final nextY = k + 1 < anchors.length ? anchors[k + 1].y : double.infinity;
-        final record = _parseRecord(
-          id: nextId,
+        final folded = foldLookalikes(line);
+        if (folded.contains(_nameColumn)) {
+          inTable = true;
+          continue;
+        }
+        final total = _total.firstMatch(folded);
+        if (total != null) {
+          final cents = parseGreekAmountCents(total.group(1)!);
+          if (current != null && cents != null) {
+            current.reportedTotalCents = (current.reportedTotalCents ?? 0) + cents;
+          }
+          inTable = false;
+          continue;
+        }
+        final row = _row.firstMatch(line);
+        final cents = row == null ? null : parseGreekAmountCents(row.group(4)!);
+        if (row == null || cents == null) {
+          if (inTable) {
+            warnings.add('Σελίδα ${page.number}: δεν αναγνωρίστηκε η γραμμή «$line».');
+          }
+          continue;
+        }
+        if (current == null) {
+          warnings.add('Σελίδα ${page.number}: γραμμή χωρίς τίτλο τράπεζας — αγνοήθηκε («$line»).');
+          continue;
+        }
+        final middle = row.group(3)!.trim();
+        final ni = _nameIban.firstMatch(middle);
+        current.records.add(PaymentRecord(
+          id: nextId++,
           page: page.number,
-          section: current,
-          anchor: a,
-          nextAnchorY: nextY,
-          items: items,
-          warnings: warnings,
-        );
-        if (record != null) {
-          current.records.add(record);
-          nextId++;
-        }
-      }
-
-      // 4. Footer totals.
-      if (current != null) {
-        final totalLabel = _firstWhere(items, (i) => i.text == 'ΣΥΝΟΛΟ');
-        if (totalLabel != null) {
-          final v = _valueRightOf(items, totalLabel, isGreekAmount);
-          if (v != null) current.reportedTotalCents = parseGreekAmountCents(v.text);
-        }
-        final countLabel = _firstWhere(items, (i) => i.text == 'ΑΡΙΘΜΟΣ' || i.text.startsWith('ΑΡΙΘΜΟΣ ΠΕΛ'));
-        if (countLabel != null) {
-          final v = _valueRightOf(items, countLabel, (s) => RegExp(r'^\d+$').hasMatch(s));
-          if (v != null) current.reportedCount = int.parse(v.text);
-        }
+          bankHeading: current.heading,
+          paymentDate: currentDate,
+          branch: row.group(2) ?? '',
+          clientCode: row.group(1)!,
+          nameGreek: (ni?.group(1) ?? middle).trim(),
+          iban: normalizeIban(ni?.group(2) ?? ''),
+          reportAmountCents: cents,
+          rawLine: line,
+        ));
       }
     }
 
@@ -117,79 +110,24 @@ class ReportParser {
     for (final s in list) {
       _crossCheck(s, warnings);
     }
+    // One file is written per bank, from the first section of that bank.
+    for (final bank in TargetBank.values) {
+      final same = list.where((s) => s.bank == bank).toList();
+      if (same.length > 1) {
+        warnings.add(
+          '${bank.label}: η αναφορά έχει ${same.length} ομάδες '
+          '(${same.map((s) => s.heading).join(' · ')}). Εξάγεται μόνο η πρώτη.',
+        );
+      }
+    }
+    dates.sort();
 
     return ParsedReport(
       sections: list,
-      paymentDateFrom: dateFrom,
-      paymentDateTo: dateTo,
+      paymentDateFrom: dates.isEmpty ? null : dates.first,
+      paymentDateTo: dates.isEmpty ? null : dates.last,
       warnings: warnings,
       pageCount: doc.pages.length,
-    );
-  }
-
-  PaymentRecord? _parseRecord({
-    required int id,
-    required int page,
-    required BankSection section,
-    required PdfTextItem anchor,
-    required double nextAnchorY,
-    required List<PdfTextItem> items,
-    required List<String> warnings,
-  }) {
-    final lineItems = items.where((i) => (i.y - anchor.y).abs() <= lineTolerance).toList()
-      ..sort((a, b) => a.x.compareTo(b.x));
-    final line = lineItems.map((i) => i.text).join(' ').replaceAll(RegExp(r'\s+'), ' ').trim();
-
-    final m = _row.firstMatch(line);
-    if (m == null) {
-      warnings.add('Σελίδα $page (${section.heading}): δεν αναγνωρίστηκε η γραμμή «$line».');
-      return null;
-    }
-
-    // Middle part: user, branch, client code, name.
-    final middle = m.group(3)!.trim();
-    final mm = _middleStrict.firstMatch(middle) ?? _middleLoose.firstMatch(middle);
-    final user = mm?.group(1)?.trim() ?? '';
-    final branch = mm?.group(2) ?? '';
-    final clientCode = mm?.group(3) ?? '';
-    final name = (mm?.group(4) ?? middle).trim();
-
-    // IBAN + wrapped continuation.
-    var iban = m.group(4)!;
-    final ibanItem = _firstWhere(lineItems, (i) => _ibanStart.hasMatch(i.text));
-    final expected = expectedIbanLength(iban);
-    if (ibanItem != null && (expected == null || iban.length < expected)) {
-      final limitY = nextAnchorY.isFinite ? nextAnchorY - lineTolerance : anchor.y + 30;
-      final tails = items
-          .where((i) =>
-              i.y > anchor.y + lineTolerance &&
-              i.y < limitY &&
-              i.x >= ibanItem.x - 2 &&
-              i.x <= ibanItem.right + 2 &&
-              _ibanTail.hasMatch(i.text))
-          .toList();
-      for (final t in tails) {
-        if (expected != null && iban.length >= expected) break;
-        iban += t.text;
-      }
-    }
-
-    return PaymentRecord(
-      id: id,
-      page: page,
-      bankHeading: section.heading,
-      registrationDate: parseGreekDate(m.group(1)!),
-      paymentDate: parseGreekDate(m.group(2)!),
-      user: user,
-      branch: branch,
-      clientCode: clientCode,
-      nameGreek: name,
-      iban: normalizeIban(iban),
-      requestType: m.group(5)!,
-      reportAmountCents: parseGreekAmountCents(m.group(6)!) ?? 0,
-      balanceCents: parseGreekAmountCents(m.group(7)!) ?? 0,
-      status: RequestStatus.parse(m.group(8)),
-      rawLine: line,
     );
   }
 
@@ -206,63 +144,41 @@ class ReportParser {
           r.notes.add('Το IBAN ανήκει σε άλλη τράπεζα (${describeIbanBank(r.iban)}).');
         }
       }
-      if (r.status == RequestStatus.unknown) {
-        r.notes.add('Δεν βρέθηκε ένδειξη «Αίτηση / Ενεργό».');
-      }
       final key = '${r.iban}|${r.reportAmountCents}';
       final prev = seen[key];
-      if (prev != null && r.status != RequestStatus.cancelled && prev.status != RequestStatus.cancelled) {
+      if (prev != null) {
         r.notes.add('Πιθανή διπλή εγγραφή (ίδιο IBAN και ποσό με γραμμή #${prev.id}).');
       }
       seen[key] = r;
     }
     if (s.reconciles == false) {
       warnings.add(
-        '${s.heading}: τα στοιχεία που διαβάστηκαν (${s.records.length} εγγραφές, '
-        '${formatCents(s.parsedTotalCents)} €) δεν συμφωνούν με τα σύνολα της αναφοράς '
-        '(${s.reportedCount ?? '?'} εγγραφές, '
-        '${s.reportedTotalCents == null ? '?' : formatCents(s.reportedTotalCents!)} €).',
+        '${s.heading}: οι γραμμές που διαβάστηκαν (${s.records.length}, '
+        '${formatCents(s.parsedTotalCents)} €) δεν συμφωνούν με το «ΣΥΝΟΛΟ» της αναφοράς '
+        '(${formatCents(s.reportedTotalCents!)} €).',
       );
     }
   }
 
-  // ---- helpers -------------------------------------------------------------
-
-  static PdfTextItem? _firstWhere(List<PdfTextItem> items, bool Function(PdfTextItem) test) {
-    for (final i in items) {
-      if (test(i)) return i;
+  /// Text lines of a page, top to bottom; each is its items joined left → right.
+  static List<String> _textLines(List<PdfTextItem> items) {
+    final sorted = [...items]..sort((a, b) => a.y.compareTo(b.y));
+    final lines = <List<PdfTextItem>>[];
+    for (final i in sorted) {
+      if (lines.isNotEmpty && i.y - lines.last.first.y <= lineTolerance) {
+        lines.last.add(i);
+      } else {
+        lines.add([i]);
+      }
     }
-    return null;
-  }
-
-  /// Joined text of the nearest line above [y] (within 30pt).
-  static String? _lineAbove(List<PdfTextItem> items, double y) {
-    final above = items.where((i) => i.y < y - lineTolerance && i.y > y - 30).toList();
-    if (above.isEmpty) return null;
-    final maxY = above.map((i) => i.y).reduce((a, b) => a > b ? a : b);
-    final line = above.where((i) => (i.y - maxY).abs() <= lineTolerance).toList()
-      ..sort((a, b) => a.x.compareTo(b.x));
-    return line.map((i) => i.text).join(' ').replaceAll(RegExp(r'\s+'), ' ').trim();
-  }
-
-  /// First item on the same line, to the right of [label], whose text passes [test].
-  static PdfTextItem? _valueRightOf(
-    List<PdfTextItem> items,
-    PdfTextItem label,
-    bool Function(String) test,
-  ) {
-    final candidates = items
-        .where((i) => (i.y - label.y).abs() <= 2 && i.x > label.x && test(i.text))
-        .toList()
-      ..sort((a, b) => a.x.compareTo(b.x));
-    return candidates.isEmpty ? null : candidates.first;
-  }
-
-  static DateTime? _labelledDate(List<PdfTextItem> items, String labelSuffix) {
-    final label = _firstWhere(items, (i) => i.text.endsWith(labelSuffix));
-    if (label == null) return null;
-    final v = _valueRightOf(items, label, (s) => _date.hasMatch(s));
-    return v == null ? null : parseGreekDate(v.text);
+    return [
+      for (final l in lines)
+        (l..sort((a, b) => a.x.compareTo(b.x)))
+            .map((i) => i.text)
+            .join(' ')
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .trim(),
+    ];
   }
 
   static String _normalizeHeading(String h) =>

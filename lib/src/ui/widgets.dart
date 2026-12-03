@@ -21,7 +21,7 @@ extension on Tone {
       };
 }
 
-/// Small rounded label, e.g. status «ΕΝ.» / «ΑΚ.».
+/// Small rounded label, e.g. a check result.
 class Pill extends StatelessWidget {
   const Pill(this.text, {super.key, this.tone = Tone.neutral, this.icon});
 

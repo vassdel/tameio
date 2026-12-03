@@ -6,8 +6,7 @@ import '../util/iban.dart';
 import '../util/text.dart';
 import 'app.dart';
 
-/// Lets the user correct the beneficiary name and set the amount
-/// (needed for «ΟΛΑ» requests, which the report prints as 0,00).
+/// Lets the user correct the beneficiary name and the amount.
 /// Returns true if the record was changed.
 Future<bool> showRecordDialog(BuildContext context, PaymentRecord record) async {
   final changed = await showDialog<bool>(
@@ -81,9 +80,7 @@ class _RecordDialogState extends State<_RecordDialog> {
               info('Επωνυμία (αναφορά)', r.nameGreek),
               info('Κωδικός πελάτη (ΧΑΑ)', r.clientCode),
               info('IBAN', formatIban(r.iban)),
-              info('Τύπος αίτησης', r.requestType),
               info('Ποσό στην αναφορά', '${formatCents(r.reportAmountCents)} €'),
-              info('Υπόλοιπο', '${formatCents(r.balanceCents)} €'),
               const SizedBox(height: 12),
               TextFormField(
                 controller: _name,
@@ -98,11 +95,9 @@ class _RecordDialogState extends State<_RecordDialog> {
               TextFormField(
                 controller: _amount,
                 autofocus: r.amountCents == 0,
-                decoration: InputDecoration(
-                  labelText: 'Ποσό προς κατάθεση (€)',
-                  helperText: r.isWholeBalance
-                      ? 'Αίτηση «ΟΛΑ»: συμπληρώστε το ποσό του διαθέσιμου υπολοίπου.'
-                      : 'Αφήστε το ποσό της αναφοράς, εκτός αν χρειάζεται διόρθωση.',
+                decoration: const InputDecoration(
+                  labelText: 'Ποσό προς πληρωμή (€)',
+                  helperText: 'Αφήστε το ποσό της αναφοράς, εκτός αν χρειάζεται διόρθωση.',
                 ),
                 validator: (v) {
                   final c = parseUserAmountCents(v ?? '');

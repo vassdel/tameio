@@ -6,7 +6,7 @@ import '../model/report.dart';
 import '../model/settings.dart';
 import '../parser/pdf_items.dart';
 import '../parser/report_parser.dart';
-import '../platform/browser.dart';
+import '../platform/platform.dart';
 import '../util/format.dart';
 import 'app.dart';
 import 'bank_card.dart';
@@ -22,94 +22,131 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
+/// One bank's loaded PDF.
+class _Loaded {
+  _Loaded({
+    required this.fileName,
+    required this.section,
+    required this.paymentDate,
+    required this.pageCount,
+    required this.warnings,
+  });
+
+  final String fileName;
+  final BankSection section;
+  final DateTime? paymentDate;
+  final int pageCount;
+  final List<String> warnings;
+}
+
 class _HomePageState extends State<HomePage> {
   late ExportSettings _settings = ExportSettings.decode(loadLocal(_settingsKey));
-  late final WindowFileDrop _drop = WindowFileDrop(
-    onHover: (h) => setState(() => _dragging = h),
-    onDrop: _process,
-  );
-
   bool _dragging = false;
   bool _busy = false;
-  String? _error;
-  String? _fileName;
-  ParsedReport? _report;
+
+  /// Files of the last pick/drop that could not be used.
+  List<String> _errors = const [];
+
+  /// Up to one PDF per bank; the bank is read from the PDF itself.
+  final Map<TargetBank, _Loaded> _loaded = {};
   DateTime _executionDate = dateOnly(DateTime.now());
+  bool _dateChosen = false;
   final Map<TargetBank, Uint8List> _templates = {};
-
-  @override
-  void initState() {
-    super.initState();
-    _drop.attach();
-  }
-
-  @override
-  void dispose() {
-    _drop.detach();
-    super.dispose();
-  }
 
   // ---- actions --------------------------------------------------------------
 
   Future<void> _pick() async {
-    final f = await pickPdfFile();
-    if (f != null) await _process(f);
+    final files = await pickPdfFiles();
+    if (files.isNotEmpty) await _addFiles(files);
   }
 
-  Future<void> _process(PickedFile file) async {
-    if (!file.name.toLowerCase().endsWith('.pdf')) {
-      setState(() => _error = 'Το αρχείο «${file.name}» δεν είναι PDF.');
-      return;
-    }
+  Future<void> _addFiles(List<PickedFile> files) async {
+    if (_busy) return;
     setState(() {
       _busy = true;
-      _error = null;
+      _errors = const [];
     });
-    try {
-      final json = await extractPdfTextJson(file.bytes);
-      final doc = PdfDocumentText.fromJsonString(json);
-      if (doc.pages.every((p) => p.items.isEmpty)) {
-        throw const FormatException(
-          'Το PDF δεν περιέχει κείμενο (ίσως είναι σαρωμένη εικόνα). '
-          'Χρησιμοποιήστε το PDF όπως εξάγεται από το σύστημα.',
-        );
+    final errors = <String>[];
+    final done = <String>[];
+    for (final file in files) {
+      try {
+        final report = await _read(file);
+        for (final bank in TargetBank.values) {
+          final section = report.sectionFor(bank);
+          if (section == null) continue;
+          final previous = _loaded[bank];
+          _loaded[bank] = _Loaded(
+            fileName: file.name,
+            section: section,
+            paymentDate: section.records.firstOrNull?.paymentDate ?? report.paymentDateFrom,
+            pageCount: report.pageCount,
+            warnings: report.warnings,
+          );
+          done.add('${bank.label}: «${file.name}», ${section.records.length} πληρωμές'
+              '${previous == null ? '' : ' (αντικατέστησε το «${previous.fileName}»)'}');
+        }
+        for (final s in report.skippedSections) {
+          errors.add('«${file.name}»: η τράπεζα «${s.heading}» δεν εξάγεται '
+              '(μόνο ${TargetBank.values.map((b) => b.label).join(', ')}).');
+        }
+      } on FormatException catch (e) {
+        errors.add('«${file.name}»: ${e.message}');
+      } catch (e) {
+        errors.add('«${file.name}»: αποτυχία ανάγνωσης του PDF ($e).');
       }
-      final report = ReportParser().parse(doc);
-      if (report.recordCount == 0) {
-        throw const FormatException(
-          'Δεν βρέθηκαν αιτήσεις στο αρχείο. Βεβαιωθείτε ότι είναι η αναφορά '
-          '«Αιτήσεις καταθέσεων σε πελάτες».',
-        );
-      }
-      final today = dateOnly(DateTime.now());
-      final reportDate = report.paymentDateFrom;
-      setState(() {
-        _report = report;
-        _fileName = file.name;
-        _executionDate = reportDate != null && reportDate.isAfter(today) ? reportDate : today;
-      });
-    } on FormatException catch (e) {
-      _fail(e.message);
-    } catch (e) {
-      _fail('Αποτυχία ανάγνωσης του PDF: $e');
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _errors = errors;
+      _syncExecutionDate();
+    });
+    if (done.isNotEmpty) _toast(done.join('\n'));
   }
 
-  /// Errors show in the intake card, or as a snackbar over existing results.
-  void _fail(String message) {
-    if (_report != null) {
-      _toast(message, error: true);
-    } else {
-      setState(() => _error = message);
+  Future<ParsedReport> _read(PickedFile file) async {
+    if (!file.name.toLowerCase().endsWith('.pdf')) {
+      throw const FormatException('δεν είναι PDF.');
     }
+    final doc = PdfDocumentText.fromJsonString(await extractPdfTextJson(file.bytes));
+    if (doc.pages.every((p) => p.items.isEmpty)) {
+      throw const FormatException(
+        'Το PDF δεν περιέχει κείμενο (ίσως είναι σαρωμένη εικόνα). '
+        'Χρησιμοποιήστε το PDF όπως εξάγεται από το σύστημα.',
+      );
+    }
+    final report = ReportParser().parse(doc);
+    if (report.recordCount == 0) {
+      throw const FormatException(
+        'Δεν βρέθηκαν πληρωμές. Βεβαιωθείτε ότι είναι η αναφορά πληρωμών μιας τράπεζας '
+        '(στήλες ΧΑΑ, ΥΠΟΚ., ΟΝΟΜΑΤΟΠΩΝΥΜΟ, ΛΟΓΑΡΙΑΣΜΟΣ, ΠΛΗΡΩΜΗ).',
+      );
+    }
+    return report;
   }
+
+  List<DateTime> get _paymentDates =>
+      {for (final l in _loaded.values) if (l.paymentDate != null) l.paymentDate!}.toList()..sort();
+
+  /// Until the user picks a date: the reports' (latest) date, never the past.
+  void _syncExecutionDate() {
+    if (_dateChosen) return;
+    final today = dateOnly(DateTime.now());
+    final dates = _paymentDates;
+    _executionDate = dates.isNotEmpty && dates.last.isAfter(today) ? dates.last : today;
+  }
+
+  void _remove(TargetBank bank) => setState(() {
+        _loaded.remove(bank);
+        if (_loaded.isEmpty) _dateChosen = false;
+        _syncExecutionDate();
+      });
 
   void _reset() => setState(() {
-        _report = null;
-        _fileName = null;
-        _error = null;
+        _loaded.clear();
+        _errors = const [];
+        _dateChosen = false;
+        _syncExecutionDate();
       });
 
   Future<void> _openSettings() async {
@@ -128,13 +165,18 @@ class _HomePageState extends State<HomePage> {
       lastDate: today.add(const Duration(days: 90)),
       helpText: 'Ημερομηνία εκτέλεσης',
     );
-    if (d != null) setState(() => _executionDate = d);
+    if (d != null) {
+      setState(() {
+        _executionDate = d;
+        _dateChosen = true;
+      });
+    }
   }
 
-  Future<ExportFile?> _build(TargetBank bank) async {
-    final section = _report?.sectionFor(bank);
+  Future<ExportFile?> _build(TargetBank bank, {bool alphaXml = false}) async {
+    final section = _loaded[bank]?.section;
     if (section == null) return null;
-    final asset = Exporter.templateAssets[bank];
+    final asset = alphaXml ? null : Exporter.templateAssets[bank];
     if (asset != null && !_templates.containsKey(bank)) {
       try {
         _templates[bank] = (await rootBundle.load(asset)).buffer.asUint8List();
@@ -146,26 +188,42 @@ class _HomePageState extends State<HomePage> {
       section: section,
       settings: _settings,
       executionDate: _executionDate,
+      alphaXml: alphaXml,
     );
   }
 
-  Future<void> _export(TargetBank bank) async {
+  Future<void> _export(TargetBank bank, {bool alphaXml = false}) async {
     try {
-      final f = await _build(bank);
+      final f = await _build(bank, alphaXml: alphaXml);
       if (f == null) return;
-      downloadBytes(f.bytes, f.fileName, f.mimeType);
-      _toast('${f.fileName}: ${f.count} πληρωμές, ${formatCents(f.totalCents)} €');
+      final saved = await saveFile(OutputFile(f.fileName, f.bytes, f.mimeType));
+      if (!saved) return;
+      // Alpha ignores the date inside the XML file: remind the user to set it.
+      final setDate = alphaXml && _executionDate.isAfter(dateOnly(DateTime.now()))
+          ? ' · Ορίστε ημερομηνία εκτέλεσης ${formatGreekDate(_executionDate)} στο Alpha Web Banking: '
+              'το XML δεν τη μεταφέρει.'
+          : '';
+      _toast('${f.fileName}: ${f.count} πληρωμές, ${formatCents(f.totalCents)} €$setDate');
     } catch (e) {
       _toast('Σφάλμα εξαγωγής ${bank.label}: $e', error: true);
     }
   }
 
   Future<void> _exportAll() async {
-    final ready = _readyBanks;
-    for (final b in ready) {
-      await _export(b);
-      // Browsers throttle bursts of downloads; space them out a little.
-      await Future<void>.delayed(const Duration(milliseconds: 600));
+    final files = <OutputFile>[];
+    try {
+      for (final b in _readyBanks) {
+        final f = await _build(b);
+        if (f != null) files.add(OutputFile(f.fileName, f.bytes, f.mimeType));
+      }
+      if (files.isEmpty) return;
+      final where = await saveFiles(files);
+      if (where == null) return;
+      _toast(where.isEmpty
+          ? 'Λήψη ${files.length} αρχείων: ${files.map((f) => f.name).join(', ')}'
+          : 'Αποθηκεύτηκαν ${files.length} αρχεία στο $where');
+    } catch (e) {
+      _toast('Σφάλμα εξαγωγής: $e', error: true);
     }
   }
 
@@ -180,8 +238,8 @@ class _HomePageState extends State<HomePage> {
 
   List<TargetBank> get _readyBanks => [
         for (final b in TargetBank.values)
-          if ((_report?.sectionFor(b)?.included.isNotEmpty ?? false) &&
-              (_report?.sectionFor(b)?.missingAmount.isEmpty ?? false) &&
+          if ((_loaded[b]?.section.included.isNotEmpty ?? false) &&
+              (_loaded[b]?.section.missingAmount.isEmpty ?? false) &&
               _settings.problemsFor(b).isEmpty)
             b,
       ];
@@ -190,33 +248,53 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final report = _report;
     return Scaffold(
-      body: Stack(
-        children: [
-          Column(
-            children: [
-              _TopBar(
-                onSettings: _openSettings,
-                onNewFile: report != null ? _reset : null,
-                settingsIncomplete: _settings.problemsFor(TargetBank.nbg).isNotEmpty,
-              ),
-              SizedBox(height: 3, child: _busy ? const LinearProgressIndicator() : null),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 48),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1240),
-                      child: report == null ? _intake() : _results(report),
+      body: FileDropRegion(
+        onHover: (h) => setState(() => _dragging = h),
+        onDrop: _addFiles,
+        child: Stack(
+          children: [
+            Column(
+              children: [
+                _TopBar(
+                  onSettings: _openSettings,
+                  onClear: _loaded.isNotEmpty ? _reset : null,
+                  settingsIncomplete: _settings.problemsFor(TargetBank.nbg).isNotEmpty,
+                ),
+                SizedBox(height: 3, child: _busy ? const LinearProgressIndicator() : null),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(24, 24, 24, 48),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1240),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (_errors.isNotEmpty) ...[
+                              Notice(
+                                tone: Tone.error,
+                                action: IconButton(
+                                  tooltip: 'Κλείσιμο',
+                                  onPressed: () => setState(() => _errors = const []),
+                                  icon: const Icon(Icons.close, size: 18),
+                                ),
+                                children: [for (final e in _errors) Text(e)],
+                              ),
+                              const SizedBox(height: 16),
+                            ],
+                            if (_loaded.isEmpty) _intake() else _results(),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
-          ),
-          if (_dragging) const _DropOverlay(),
-        ],
+              ],
+            ),
+            if (_dragging) const _DropOverlay(),
+          ],
+        ),
       ),
     );
   }
@@ -226,16 +304,12 @@ class _HomePageState extends State<HomePage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_error != null) ...[
-          Notice(tone: Tone.error, children: [Text(_error!)]),
-          const SizedBox(height: 16),
-        ],
         Card(
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: _busy ? null : _pick,
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 56, horizontal: 24),
+              padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
               child: Column(
                 children: [
                   if (_busy) ...[
@@ -254,17 +328,22 @@ class _HomePageState extends State<HomePage> {
                     ),
                     const SizedBox(height: 20),
                     Text(
-                      'Σύρετε εδώ το PDF «Αιτήσεις καταθέσεων σε πελάτες»',
+                      'Σύρετε εδώ τα PDF πληρωμών: έως 3, ένα ανά τράπεζα',
                       style: t.titleLarge?.copyWith(fontWeight: FontWeight.w600),
                       textAlign: TextAlign.center,
                     ),
-                    const SizedBox(height: 8),
-                    Text('ή', style: t.bodyMedium?.copyWith(color: AppColors.muted)),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${TargetBank.values.map((b) => b.label).join(' · ')}. '
+                      'Μαζί ή ένα-ένα· η τράπεζα αναγνωρίζεται από το περιεχόμενο κάθε αρχείου.',
+                      style: t.bodyMedium?.copyWith(color: AppColors.muted),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 16),
                     FilledButton.icon(
                       onPressed: _pick,
                       icon: const Icon(Icons.folder_open_rounded, size: 18),
-                      label: const Text('Επιλογή αρχείου'),
+                      label: const Text('Επιλογή αρχείων'),
                     ),
                   ],
                 ],
@@ -276,23 +355,23 @@ class _HomePageState extends State<HomePage> {
         Wrap(
           spacing: 16,
           runSpacing: 16,
-          children: const [
-            _HowItWorks(
+          children: [
+            const _HowItWorks(
               icon: Icons.lock_outline,
               title: 'Τοπική επεξεργασία',
-              text: 'Το PDF διαβάζεται μέσα στον browser. Τίποτα δεν αποστέλλεται σε διακομιστή.',
+              text: localProcessingHint,
             ),
-            _HowItWorks(
+            const _HowItWorks(
               icon: Icons.account_balance_outlined,
-              title: 'Ένα αρχείο ανά τράπεζα',
-              text: 'Eurobank, Alpha Bank και Εθνική. Οι υπόλοιπες τράπεζες '
-                  '(π.χ. Πειραιώς, Snappi) εμφανίζονται αλλά δεν εξάγονται.',
+              title: 'Ένα PDF και ένα αρχείο ανά τράπεζα',
+              text: 'Κάθε PDF αφορά μία τράπεζα: Εθνική, Eurobank ή Alpha Bank. '
+                  'Δεν χρειάζονται και τα τρία· εξάγονται όσες τράπεζες έχουν PDF.',
             ),
-            _HowItWorks(
+            const _HowItWorks(
               icon: Icons.rule_rounded,
               title: 'Έλεγχοι',
-              text: 'Παραλείπονται οι αιτήσεις «ΑΚ.». Κάθε IBAN ελέγχεται (mod-97) και τα σύνολα '
-                  'συγκρίνονται με τα σύνολα της αναφοράς.',
+              text: 'Κάθε IBAN ελέγχεται (mod-97) και το άθροισμα των γραμμών '
+                  'συγκρίνεται με το «ΣΥΝΟΛΟ» της αναφοράς.',
             ),
           ],
         ),
@@ -300,11 +379,16 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _results(ParsedReport report) {
+  Widget _results() {
     final t = Theme.of(context).textTheme;
     final today = dateOnly(DateTime.now());
     final ready = _readyBanks;
-    final skipped = report.skippedSections;
+    final dates = _paymentDates;
+    final lines = _loaded.values.fold(0, (a, l) => a + l.section.records.length);
+    final warnings = [
+      for (final bank in TargetBank.values)
+        for (final w in _loaded[bank]?.warnings ?? const <String>[]) '«${_loaded[bank]!.fileName}»: $w',
+    ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -323,30 +407,26 @@ class _HomePageState extends State<HomePage> {
                   children: [
                     const Icon(Icons.picture_as_pdf_outlined, color: AppColors.error),
                     const SizedBox(width: 10),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 280),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(_fileName ?? '',
-                              overflow: TextOverflow.ellipsis,
-                              style: t.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
-                          Text('${report.pageCount} σελίδες · ${report.recordCount} αιτήσεις',
-                              style: t.bodySmall?.copyWith(color: AppColors.muted)),
-                        ],
-                      ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('${_loaded.length} από ${TargetBank.values.length} PDF',
+                            style: t.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+                        Text('$lines πληρωμές', style: t.bodySmall?.copyWith(color: AppColors.muted)),
+                      ],
                     ),
                   ],
                 ),
                 Stat(
                   label: 'Ημ/νία πληρωμών (αναφορά)',
-                  value: report.paymentDateFrom == null ? '—' : formatGreekDate(report.paymentDateFrom!),
+                  value: dates.isEmpty ? '—' : dates.map(formatGreekDate).join(' · '),
                 ),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('Ημ/νία εκτέλεσης στο αρχείο',
+                    Text('Ημ/νία εκτέλεσης στα αρχεία',
                         style: t.labelSmall?.copyWith(color: AppColors.muted)),
                     TextButton.icon(
                       onPressed: _pickDate,
@@ -384,6 +464,11 @@ class _HomePageState extends State<HomePage> {
                     ),
                   ],
                 ),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _pick,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Προσθήκη PDF'),
+                ),
                 FilledButton.tonalIcon(
                   onPressed: ready.isEmpty ? null : _exportAll,
                   icon: const Icon(Icons.download_for_offline_outlined, size: 18),
@@ -400,14 +485,24 @@ class _HomePageState extends State<HomePage> {
             children: [Text('Η ημερομηνία εκτέλεσης είναι στο παρελθόν· η τράπεζα θα απορρίψει το αρχείο.')],
           ),
         ],
-        if (report.warnings.isNotEmpty) ...[
+        if (dates.length > 1) ...[
+          const SizedBox(height: 12),
+          const Notice(
+            tone: Tone.warn,
+            children: [
+              Text('Τα PDF έχουν διαφορετικές ημερομηνίες πληρωμής. '
+                  'Όλα τα αρχεία γράφονται με την ίδια ημερομηνία εκτέλεσης.'),
+            ],
+          ),
+        ],
+        if (warnings.isNotEmpty) ...[
           const SizedBox(height: 12),
           Notice(
             tone: Tone.error,
             children: [
-              Text('Ελέγξτε την αναφορά πριν την εξαγωγή:',
-                  style: const TextStyle(fontWeight: FontWeight.w600)),
-              for (final w in report.warnings) Text('• $w'),
+              const Text('Ελέγξτε τις αναφορές πριν την εξαγωγή:',
+                  style: TextStyle(fontWeight: FontWeight.w600)),
+              for (final w in warnings) Text('• $w'),
             ],
           ),
         ],
@@ -415,43 +510,16 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: 20),
           BankCard(
             bank: bank,
-            section: report.sectionFor(bank),
+            section: _loaded[bank]?.section,
+            fileName: _loaded[bank]?.fileName,
             settingsProblems: _settings.problemsFor(bank),
             fileFormat: _settings.fileFormat,
             onChanged: () => setState(() {}),
             onExport: () => _export(bank),
+            onExportXml: bank == TargetBank.alpha ? () => _export(bank, alphaXml: true) : null,
             onOpenSettings: _openSettings,
-          ),
-        ],
-        if (skipped.isNotEmpty) ...[
-          const SizedBox(height: 20),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Τράπεζες που δεν εξάγονται',
-                      style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 8),
-                  for (final s in skipped)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.remove_circle_outline, size: 16, color: AppColors.muted),
-                          const SizedBox(width: 8),
-                          Expanded(child: Text(s.heading)),
-                          Text(
-                            '${s.records.length} αιτήσεις · ${formatCents(s.parsedTotalCents)} €',
-                            style: const TextStyle(color: AppColors.muted, fontFeatures: tabularFigures),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
+            onPickFile: _busy ? null : _pick,
+            onRemove: () => _remove(bank),
           ),
         ],
       ],
@@ -460,10 +528,10 @@ class _HomePageState extends State<HomePage> {
 }
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.onSettings, required this.onNewFile, required this.settingsIncomplete});
+  const _TopBar({required this.onSettings, required this.onClear, required this.settingsIncomplete});
 
   final VoidCallback onSettings;
-  final VoidCallback? onNewFile;
+  final VoidCallback? onClear;
   final bool settingsIncomplete;
 
   @override
@@ -483,19 +551,19 @@ class _TopBar extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Καταθέσεις σε πελάτες → Αρχεία SEPA',
+                    Text('Πληρωμές προς πελάτες → Αρχεία SEPA',
                         style: t.titleMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w700)),
                     Text('Ταμείο · ISO 20022 pain.001',
                         style: t.bodySmall?.copyWith(color: Colors.white70)),
                   ],
                 ),
               ),
-              if (onNewFile != null)
+              if (onClear != null)
                 TextButton.icon(
-                  onPressed: onNewFile,
+                  onPressed: onClear,
                   style: TextButton.styleFrom(foregroundColor: Colors.white),
                   icon: const Icon(Icons.restart_alt_rounded, size: 18),
-                  label: const Text('Νέο αρχείο'),
+                  label: const Text('Καθαρισμός'),
                 ),
               const SizedBox(width: 8),
               Badge(
@@ -571,7 +639,7 @@ class _DropOverlay extends StatelessWidget {
             ),
             child: Center(
               child: Text(
-                'Αφήστε το PDF εδώ',
+                'Αφήστε τα PDF εδώ',
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                       color: AppColors.navy,
                       fontWeight: FontWeight.w700,

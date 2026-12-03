@@ -33,8 +33,9 @@ enum ExportFormat {
   final String workbookContentType;
 }
 
-/// Company (debtor) details and export defaults. Persisted in the browser's
-/// localStorage; nothing is sent anywhere.
+/// Company (debtor) details and export defaults. Persisted locally
+/// (browser localStorage, or %APPDATA%\\Tameio\\settings.json on Windows);
+/// nothing is sent anywhere.
 class ExportSettings {
   ExportSettings({
     this.debtorName = '',

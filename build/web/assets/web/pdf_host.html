@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>pdf.js host</title>
+  <!-- Loaded by the Windows app in a hidden WebView2 (lib/src/platform/platform_io.dart).
+       It runs the same pdf.js shim as the web app, so both read a PDF identically. -->
+  <script type="module" src="pdf_extract.mjs"></script>
+  <script>
+    window.tameioExtractFromBase64 = async function (id, b64) {
+      try {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const json = await window.tameioExtractPdfText(bytes);
+        window.chrome.webview.postMessage({ id: id, json: json });
+      } catch (e) {
+        window.chrome.webview.postMessage({ id: id, error: String(e && e.message || e) });
+      }
+    };
+  </script>
+</head>
+<body></body>
+</html>

@@ -50,20 +50,15 @@ void main() {
     });
   });
 
-  group('bank / status mapping', () {
+  group('bank mapping', () {
     test('headings', () {
       expect(TargetBank.fromHeading('EFG EUROBANK ERGASIAS AE'), TargetBank.eurobank);
       expect(TargetBank.fromHeading('ΑΛΦΑ ΤΡΑΠΕΖΑ ΠΙΣΤΕΩΣ'), TargetBank.alpha);
+      expect(TargetBank.fromHeading('ΤΡΑΠΕΖΑ ΠΙΣΤΕΩΣ 14693'), TargetBank.alpha); // as printed on the real report
       expect(TargetBank.fromHeading('ΕΘΝΙΚΗ ΤΡΑΠΕΖΑ'), TargetBank.nbg);
+      expect(TargetBank.fromHeading('EΘΝΙΚΗ 47188878 ΣΤΑΔΙΟΥ 38'), TargetBank.nbg); // Latin E
       expect(TargetBank.fromHeading('ΤΡΑΠΕΖΑ ΠΕΙΡΑΙΩΣ'), isNull);
       expect(TargetBank.fromHeading('SNAPPI BANK'), isNull);
-    });
-    test('status with Latin or Greek letters', () {
-      expect(RequestStatus.parse('EN.'), RequestStatus.active);
-      expect(RequestStatus.parse('ΕΝ.'), RequestStatus.active);
-      expect(RequestStatus.parse('AK.'), RequestStatus.cancelled);
-      expect(RequestStatus.parse('ΑΚ.'), RequestStatus.cancelled);
-      expect(RequestStatus.parse(null), RequestStatus.unknown);
     });
   });
 }
