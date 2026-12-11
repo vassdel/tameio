@@ -21,9 +21,9 @@ import 'payment_instructions.dart';
 ///  • Dbtr/Nm is the literal NOTPROVIDED; the debit reason (≤20) travels in
 ///    Dbtr/Id/OrgId/Othr/Issr, one for the whole file.
 ///  • RmtInf/Ustrd: characters 1–20 are the credit reason («Αιτιολογία προς
-///    δικαιούχο»), 21–140 the «Μήνυμα προς δικαιούχο». Only the reason is
-///    written, so the message stays empty; a text over 20 characters stops
-///    the export (see [reasonProblems]) instead of being cut.
+///    δικαιούχο»), 21–140 the «Μήνυμα προς δικαιούχο». The reason is the
+///    client's ΧΑΑ code, padded to 20, and the message is [beneficiaryMessage]
+///    (see [remittanceText]); the «Αιτιολογία πληρωμής» setting is not used.
 ///  • Purp/Cd is mandatory and names the file type: SALA, SUPP or GDSV.
 ///  • Texts contain only letters (Greek/Latin), digits and space (see
 ///    [alphaXmlText]). The specification also lists , . / ( ) + ' but Web
@@ -104,7 +104,7 @@ class AlphaXmlWriter {
     for (final p in payments) {
       final reference = alphaXmlText(p.endToEndId.replaceAll('-', ''), maxLength: 35);
       final name = alphaXmlText(p.creditorName, maxLength: 70);
-      final remittance = reasonText(p.remittanceInfo);
+      final remittance = remittanceText(p.clientCode);
       b
         ..writeln('<CdtTrfTxInf>')
         ..writeln('<PmtId><EndToEndId>${reference.isEmpty ? notProvided : reference}</EndToEndId></PmtId>')
@@ -135,27 +135,14 @@ class AlphaXmlWriter {
 
   static const maxReason = 20;
 
-  /// «Αιτιολογία προς δικαιούχο»: the payment's remittance text, limited to
-  /// the characters the bank accepts. Nothing follows it in Ustrd, so the
-  /// «Μήνυμα προς δικαιούχο» (characters 21–140) is empty.
-  static String reasonText(String text) => alphaXmlText(text);
+  /// «Μήνυμα προς δικαιούχο», the same for every payment.
+  static const beneficiaryMessage = 'ΠΕΙΡΑΙΩΣ ΑΕΠΕΥ';
 
-  /// Why [payments] cannot be written (Greek messages): a reason longer
-  /// than [maxReason] would spill into the message, or lose the end of the
-  /// client code if cut.
-  static List<String> reasonProblems(List<PaymentInstruction> payments) {
-    final long = [
-      for (final p in payments)
-        if (reasonText(p.remittanceInfo).runes.length > maxReason) reasonText(p.remittanceInfo),
-    ];
-    if (long.isEmpty) return const [];
-    return [
-      'Η «Αιτιολογία προς δικαιούχο» του XML χωρά έως $maxReason χαρακτήρες· '
-          '«${long.first}» έχει ${long.first.runes.length}'
-          '${long.length > 1 ? ' (και άλλες ${long.length - 1})' : ''}. '
-          'Συντομεύστε την «Αιτιολογία πληρωμής» στις Ρυθμίσεις.',
-    ];
-  }
+  /// Ustrd for a client: the bank splits it by position, so the ΧΑΑ code
+  /// («Αιτιολογία προς δικαιούχο») is padded to [maxReason] characters and
+  /// [beneficiaryMessage] starts at character 21.
+  static String remittanceText(String clientCode) =>
+      '${alphaXmlText(clientCode, maxLength: maxReason).padRight(maxReason)}$beneficiaryMessage';
 }
 
 String _isoDateTime(DateTime t) => '${formatIsoDate(t)}T${two(t.hour)}:${two(t.minute)}:${two(t.second)}'

@@ -264,9 +264,6 @@ void main() {
             createdAt: createdAt,
           );
 
-      // The reason must fit in 20 characters (the default text does not).
-      setUp(() => settings.remittanceTemplate = 'ΠΕΙΡΑΙΩΣ ΑΕΠΕΥ{XAA}');
-
       String tag(String xml, String name) => RegExp('<$name>(.*?)</$name>', dotAll: true).firstMatch(xml)!.group(1)!;
 
       test('follows the bank specification, needs no template', () {
@@ -308,8 +305,8 @@ void main() {
         expect(tag(first, 'Nm'), 'ΒΛΑΧΟΣ ΘΕΟΔΩΡΟΣ ΥΙΟΙ ΟΕ'); // only the allowed characters
         expect(tag(first, 'CdtrAcct'), '<Id><IBAN>GR1601402000000009876543210</IBAN></Id>');
         expect(tag(first, 'Purp'), '<Cd>GDSV</Cd>');
-        // Only the credit reason (1–20); the message (21–140) stays empty.
-        expect(tag(first, 'Ustrd'), 'ΠΕΙΡΑΙΩΣ ΑΕΠΕΥ755421');
+        // 1–20: the ΧΑΑ code as the reason, padded; from 21: the message.
+        expect(tag(first, 'Ustrd'), '755421              ΠΕΙΡΑΙΩΣ ΑΕΠΕΥ');
         expect(x, isNot(contains('ΛΙΑΚΟΣ'))); // unticked
         expect(x, isNot(contains('&')));
         // Web Banking refuses any symbol in a text, «/» included.
@@ -333,15 +330,12 @@ void main() {
         expect(utf8.decode(xml().bytes), contains('<Purp><Cd>GDSV</Cd></Purp>'));
       });
 
-      test('a reason over 20 characters stops the export instead of being cut', () {
-        settings.remittanceTemplate = 'ΠΕΙΡΑΙΩΣ ΑΕΠΕΥ {XAA}'; // 21 with a 6-digit code
-        expect(
-          xml,
-          throwsA(isA<StateError>()
-              .having((e) => e.message, 'message', contains('«ΠΕΙΡΑΙΩΣ ΑΕΠΕΥ 755421» έχει 21'))),
-        );
-        settings.remittanceTemplate = 'ΚΑΤΑΘΕΣΗ {XAA}';
-        expect(utf8.decode(xml().bytes), contains('<Ustrd>ΚΑΤΑΘΕΣΗ 755421</Ustrd>'));
+      test('reason and message do not depend on the payment-reason setting', () {
+        settings.remittanceTemplate = 'ΚΑΤΑΘΕΣΗ ΠΕΛΑΤΗ {XAA} {NAME} {DATE}';
+        final x = utf8.decode(xml().bytes);
+        expect(x, isNot(contains('ΚΑΤΑΘΕΣΗ')));
+        expect(RegExp('<Ustrd>[0-9]{6} {14}ΠΕΙΡΑΙΩΣ ΑΕΠΕΥ</Ustrd>').allMatches(x), hasLength(4));
+        expect(AlphaXmlWriter.remittanceText('12-34'), '12 34               ΠΕΙΡΑΙΩΣ ΑΕΠΕΥ');
       });
 
       test('the date field is the creation date, moved off a weekend', () {

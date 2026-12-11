@@ -82,7 +82,7 @@ class Exporter {
 
     if (alphaXml) {
       if (bank != TargetBank.alpha) throw ArgumentError('Το XML παράγεται μόνο για την Alpha Bank.');
-      final problems = [...AlphaXmlWriter.problemsFor(section), ...AlphaXmlWriter.reasonProblems(payments)];
+      final problems = AlphaXmlWriter.problemsFor(section);
       if (problems.isNotEmpty) throw StateError(problems.join(' '));
       return ExportFile(
         fileName: 'SEPA_${bank.fileTag}_${formatCompactDate(executionDate)}.xml',
