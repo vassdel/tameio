@@ -20,7 +20,10 @@ import 'payment_instructions.dart';
 ///    date. A future-dated execution is chosen on the Web Banking screen.
 ///  • Dbtr/Nm is the literal NOTPROVIDED; the debit reason (≤20) travels in
 ///    Dbtr/Id/OrgId/Othr/Issr, one for the whole file.
-///  • RmtInf/Ustrd: characters 1–20 are the credit reason, 21–140 free text.
+///  • RmtInf/Ustrd: characters 1–20 are the credit reason («Αιτιολογία προς
+///    δικαιούχο»), 21–140 the «Μήνυμα προς δικαιούχο». Only the reason is
+///    written, so the message stays empty; a text over 20 characters stops
+///    the export (see [reasonProblems]) instead of being cut.
 ///  • Purp/Cd is mandatory and names the file type: SALA, SUPP or GDSV.
 ///  • Texts contain only letters (Greek/Latin), digits and space (see
 ///    [alphaXmlText]). The specification also lists , . / ( ) + ' but Web
@@ -101,7 +104,7 @@ class AlphaXmlWriter {
     for (final p in payments) {
       final reference = alphaXmlText(p.endToEndId.replaceAll('-', ''), maxLength: 35);
       final name = alphaXmlText(p.creditorName, maxLength: 70);
-      final remittance = remittanceText(p.remittanceInfo);
+      final remittance = reasonText(p.remittanceInfo);
       b
         ..writeln('<CdtTrfTxInf>')
         ..writeln('<PmtId><EndToEndId>${reference.isEmpty ? notProvided : reference}</EndToEndId></PmtId>')
@@ -130,18 +133,28 @@ class AlphaXmlWriter {
     return 'AWB$stamp$tail';
   }
 
-  /// The bank splits Ustrd by position: characters 1–20 are the credit
-  /// reason shown on the statement, the rest (≤120) is free text. A longer
-  /// text therefore gets a word-cut reason, padded to 20, followed by the
-  /// whole text, so no word (e.g. a client code) is split between the two.
-  static String remittanceText(String text) {
-    final s = alphaXmlText(text);
-    if (s.runes.length <= 20) return s;
-    final cut = cleanText(s, maxLength: 20);
-    final endsOnWord = String.fromCharCodes(s.runes.skip(20).take(1)) == ' ';
-    final space = cut.lastIndexOf(' ');
-    final reason = endsOnWord || space <= 0 ? cut : cut.substring(0, space).trimRight();
-    return '${reason.padRight(20)}${cleanText(s, maxLength: 120)}';
+  static const maxReason = 20;
+
+  /// «Αιτιολογία προς δικαιούχο»: the payment's remittance text, limited to
+  /// the characters the bank accepts. Nothing follows it in Ustrd, so the
+  /// «Μήνυμα προς δικαιούχο» (characters 21–140) is empty.
+  static String reasonText(String text) => alphaXmlText(text);
+
+  /// Why [payments] cannot be written (Greek messages): a reason longer
+  /// than [maxReason] would spill into the message, or lose the end of the
+  /// client code if cut.
+  static List<String> reasonProblems(List<PaymentInstruction> payments) {
+    final long = [
+      for (final p in payments)
+        if (reasonText(p.remittanceInfo).runes.length > maxReason) reasonText(p.remittanceInfo),
+    ];
+    if (long.isEmpty) return const [];
+    return [
+      'Η «Αιτιολογία προς δικαιούχο» του XML χωρά έως $maxReason χαρακτήρες· '
+          '«${long.first}» έχει ${long.first.runes.length}'
+          '${long.length > 1 ? ' (και άλλες ${long.length - 1})' : ''}. '
+          'Συντομεύστε την «Αιτιολογία πληρωμής» στις Ρυθμίσεις.',
+    ];
   }
 }
 

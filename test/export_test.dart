@@ -264,6 +264,9 @@ void main() {
             createdAt: createdAt,
           );
 
+      // The reason must fit in 20 characters (the default text does not).
+      setUp(() => settings.remittanceTemplate = 'ΠΕΙΡΑΙΩΣ ΑΕΠΕΥ{XAA}');
+
       String tag(String xml, String name) => RegExp('<$name>(.*?)</$name>', dotAll: true).firstMatch(xml)!.group(1)!;
 
       test('follows the bank specification, needs no template', () {
@@ -305,8 +308,8 @@ void main() {
         expect(tag(first, 'Nm'), 'ΒΛΑΧΟΣ ΘΕΟΔΩΡΟΣ ΥΙΟΙ ΟΕ'); // only the allowed characters
         expect(tag(first, 'CdtrAcct'), '<Id><IBAN>GR1601402000000009876543210</IBAN></Id>');
         expect(tag(first, 'Purp'), '<Cd>GDSV</Cd>');
-        // 1–20: credit reason, cut at a word and padded; then the full text.
-        expect(tag(first, 'Ustrd'), 'KATATHESI PELATI    KATATHESI PELATI 755421');
+        // Only the credit reason (1–20); the message (21–140) stays empty.
+        expect(tag(first, 'Ustrd'), 'ΠΕΙΡΑΙΩΣ ΑΕΠΕΥ755421');
         expect(x, isNot(contains('ΛΙΑΚΟΣ'))); // unticked
         expect(x, isNot(contains('&')));
         // Web Banking refuses any symbol in a text, «/» included.
@@ -321,7 +324,6 @@ void main() {
         expect(alphaXmlText('ΆΡΗΣ `Ο` ΜΈΓΑΣ-ά & <b> "x" @ 1+1 (α/β), κ.λπ. O\'NEIL'),
             'ΑΡΗΣ Ο ΜΈΓΑΣ ά b x 1 1 α β κ λπ O NEIL');
         expect(alphaXmlText('é ñ – € _ ; : ? ! * # % = [ ] { } \\ | ~ ^'), '');
-        expect(AlphaXmlWriter.remittanceText('Α' * 200), hasLength(140));
       });
 
       test('purpose: SUPP is kept, anything else is GDSV', () {
@@ -331,7 +333,13 @@ void main() {
         expect(utf8.decode(xml().bytes), contains('<Purp><Cd>GDSV</Cd></Purp>'));
       });
 
-      test('a short remittance text is written as is', () {
+      test('a reason over 20 characters stops the export instead of being cut', () {
+        settings.remittanceTemplate = 'ΠΕΙΡΑΙΩΣ ΑΕΠΕΥ {XAA}'; // 21 with a 6-digit code
+        expect(
+          xml,
+          throwsA(isA<StateError>()
+              .having((e) => e.message, 'message', contains('«ΠΕΙΡΑΙΩΣ ΑΕΠΕΥ 755421» έχει 21'))),
+        );
         settings.remittanceTemplate = 'ΚΑΤΑΘΕΣΗ {XAA}';
         expect(utf8.decode(xml().bytes), contains('<Ustrd>ΚΑΤΑΘΕΣΗ 755421</Ustrd>'));
       });
