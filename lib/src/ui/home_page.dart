@@ -447,7 +447,7 @@ class _HomePageState extends State<HomePage> {
                             label: Text(f.label),
                             tooltip: f == ExportFormat.xlsx
                                 ? 'Βιβλίο εργασίας Excel (.xlsx)'
-                                : 'Πρότυπο Excel (.xltx)',
+                                : 'Πρότυπο Excel (.xltx) — η ΕΤΕ εξάγεται πάντα ως .xlsx',
                           ),
                       ],
                       selected: {_settings.fileFormat},
@@ -507,7 +507,7 @@ class _HomePageState extends State<HomePage> {
             section: _loaded[bank]?.section,
             fileName: _loaded[bank]?.fileName,
             settingsProblems: _settings.problemsFor(bank),
-            fileFormat: _settings.fileFormat,
+            fileFormat: _settings.formatFor(bank),
             onChanged: () => setState(() {}),
             onExport: () => _export(bank),
             onOpenSettings: _openSettings,

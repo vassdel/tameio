@@ -76,7 +76,10 @@ void main() {
         executionDate: date,
       );
       dump(f);
-      expect(f.fileName, 'SEPA_ETHNIKI_20261203.xltx');
+      // ΕΤΕ is always an .xlsx workbook, even with XLTX chosen (the default).
+      expect(settings.fileFormat, ExportFormat.xltx);
+      expect(f.fileName, 'SEPA_ETHNIKI_20261203.xlsx');
+      expect(f.mimeType, ExportFormat.xlsx.mimeType);
       expect(f.count, 5);
       expect(f.totalCents, 2837283);
 
@@ -84,10 +87,8 @@ void main() {
       final original = ZipDecoder().decodeBytes(templates[TargetBank.nbg]!);
       expect(zip.files.map((e) => e.name).toSet(), original.files.map((e) => e.name).toSet());
       final ct = utf8.decode(zip.findFile('[Content_Types].xml')!.content);
-      // Still an Excel template (.xltx), byte-identical content types.
-      expect(ct, contains('spreadsheetml.template.main+xml'));
-      expect(zip.findFile('[Content_Types].xml')!.content,
-          original.findFile('[Content_Types].xml')!.content);
+      expect(ct, contains('spreadsheetml.sheet.main+xml'));
+      expect(ct, isNot(contains('template.main')));
       // Params sheet / validations untouched.
       expect(zip.findFile('xl/worksheets/sheet2.xml')!.content,
           original.findFile('xl/worksheets/sheet2.xml')!.content);

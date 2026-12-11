@@ -24,8 +24,8 @@ class ExportFile {
   final String mimeType;
 }
 
-/// Produces one Excel file (.xlsx or .xltx, see ExportSettings.fileFormat)
-/// per target bank:
+/// Produces one Excel file per target bank (.xlsx or .xltx, see
+/// ExportSettings.formatFor; ΕΤΕ is always .xlsx):
 ///  • ΕΘΝΙΚΗ   → NBG's official PainConv template (pain.001.001.09 input).
 ///  • Alpha    → Alpha Bank's bulk-payment workbook, sheet C1 (SEPA).
 ///  • Eurobank → a plain sheet whose columns map 1:1 to the
@@ -87,10 +87,11 @@ class Exporter {
       TargetBank.eurobank => _generic(bank, settings, payments),
     };
 
+    final format = settings.formatFor(bank);
     return ExportFile(
-      fileName: 'SEPA_${bank.fileTag}_${formatCompactDate(executionDate)}${settings.fileFormat.extension}',
+      fileName: 'SEPA_${bank.fileTag}_${formatCompactDate(executionDate)}${format.extension}',
       bytes: bytes,
-      mimeType: settings.fileFormat.mimeType,
+      mimeType: format.mimeType,
       count: payments.length,
       totalCents: payments.fold(0, (a, p) => a + p.amountCents),
     );

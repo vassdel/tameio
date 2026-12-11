@@ -82,6 +82,10 @@ class ExportSettings {
   /// .xlsx workbook or .xltx template (chosen on the main screen).
   ExportFormat fileFormat;
 
+  /// File type exported for [bank]: ΕΤΕ is always an .xlsx workbook, the
+  /// other banks follow [fileFormat].
+  ExportFormat formatFor(TargetBank bank) => bank == TargetBank.nbg ? ExportFormat.xlsx : fileFormat;
+
   static const paymentTypes = {
     'ECR': 'ECR — Μεταφορά πίστωσης SEPA',
     'INST': 'INST — Άμεση πληρωμή (Instant)',

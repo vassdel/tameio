@@ -9,7 +9,7 @@ import 'payment_instructions.dart';
 
 /// Fills NBG's official «PaymentsTemplateForPainCreation.xltx» (the input of
 /// NBG's PainConv → ISO 20022 pain.001.001.09 converter) and returns it as
-/// an .xlsx workbook or an .xltx template (ExportSettings.fileFormat).
+/// an .xlsx workbook (ExportSettings.formatFor).
 /// Text is written in its own language (Greek stays Greek); PainConv
 /// transliterates on its own if needed.
 ///
@@ -69,7 +69,7 @@ class NbgTemplateWriter {
     }
 
     t.setCells(sheet, cells, styleRow: firstPaymentRow);
-    t.setFileFormat(settings.fileFormat);
+    t.setFileFormat(settings.formatFor(TargetBank.nbg));
     return t.encode();
   }
 }
