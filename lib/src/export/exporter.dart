@@ -4,6 +4,7 @@ import '../model/report.dart';
 import '../model/settings.dart';
 import '../util/format.dart';
 import 'alpha_template_writer.dart';
+import 'alpha_xml_writer.dart';
 import 'nbg_template_writer.dart';
 import 'payment_instructions.dart';
 import 'simple_xlsx.dart';
@@ -27,7 +28,8 @@ class ExportFile {
 /// Produces one Excel file per target bank (.xlsx or .xltx, see
 /// ExportSettings.formatFor; ΕΤΕ is always .xlsx):
 ///  • ΕΘΝΙΚΗ   → NBG's official PainConv template (pain.001.001.09 input).
-///  • Alpha    → Alpha Bank's bulk-payment workbook, sheet C1 (SEPA).
+///  • Alpha    → Alpha Bank's bulk-payment workbook, sheet C1 (SEPA); or,
+///    with `alphaXml`, Alpha's SEPA XML file (pain.001.001.03) instead.
 ///  • Eurobank → a plain sheet whose columns map 1:1 to the
 ///    ISO 20022 pain.001 credit-transfer elements.
 /// The banks' templates are not in git (see assets/templates/README.md).
@@ -61,6 +63,12 @@ class Exporter {
     required BankSection section,
     required ExportSettings settings,
     required DateTime executionDate,
+
+    /// Alpha Bank only: the SEPA XML file instead of the Excel workbook.
+    bool alphaXml = false,
+
+    /// Creation time written into the XML file (default: now).
+    DateTime? createdAt,
   }) {
     final bank = section.bank;
     if (bank == null) throw ArgumentError('Η τράπεζα «${section.heading}» δεν εξάγεται.');
@@ -71,6 +79,20 @@ class Exporter {
     }
     final payments = buildInstructions(section, settings, executionDate);
     if (payments.isEmpty) throw StateError('Δεν υπάρχουν εγγραφές προς εξαγωγή για ${bank.label}.');
+
+    if (alphaXml) {
+      if (bank != TargetBank.alpha) throw ArgumentError('Το XML παράγεται μόνο για την Alpha Bank.');
+      final problems = AlphaXmlWriter.problemsFor(section);
+      if (problems.isNotEmpty) throw StateError(problems.join(' '));
+      return ExportFile(
+        fileName: 'SEPA_${bank.fileTag}_${formatCompactDate(executionDate)}.xml',
+        bytes: const AlphaXmlWriter()
+            .build(settings: settings, payments: payments, createdAt: createdAt ?? DateTime.now()),
+        mimeType: AlphaXmlWriter.mimeType,
+        count: payments.length,
+        totalCents: payments.fold(0, (a, p) => a + p.amountCents),
+      );
+    }
 
     Uint8List template() {
       final t = templates[bank];

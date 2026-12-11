@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../export/alpha_xml_writer.dart';
 import '../model/report.dart';
 import '../model/settings.dart';
 import '../util/format.dart';
@@ -19,6 +20,7 @@ class BankCard extends StatelessWidget {
     required this.fileFormat,
     required this.onChanged,
     required this.onExport,
+    this.onExportXml,
     required this.onOpenSettings,
     required this.onPickFile,
     required this.onRemove,
@@ -32,6 +34,9 @@ class BankCard extends StatelessWidget {
   final ExportFormat fileFormat;
   final VoidCallback onChanged;
   final VoidCallback onExport;
+
+  /// Set for the bank that also offers a SEPA XML file (Alpha Bank).
+  final VoidCallback? onExportXml;
   final VoidCallback onOpenSettings;
   final VoidCallback? onPickFile;
   final VoidCallback onRemove;
@@ -72,6 +77,19 @@ class BankCard extends StatelessWidget {
                     tooltip: 'Αφαίρεση του PDF',
                     onPressed: onRemove,
                     icon: const Icon(Icons.close_rounded, size: 18),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (s != null && onExportXml != null) ...[
+                  Tooltip(
+                    message: _xmlBlockedReason ??
+                        'Λήψη αρχείου SEPA XML για το Alpha Web Banking (μόνο προς λογαριασμούς Alpha Bank). '
+                            'Η ημερομηνία εκτέλεσης ορίζεται στο Web Banking, όχι στο αρχείο.',
+                    child: OutlinedButton.icon(
+                      onPressed: _xmlBlockedReason == null ? onExportXml : null,
+                      icon: const Icon(Icons.code_rounded, size: 18),
+                      label: const Text('Εξαγωγή XML'),
+                    ),
                   ),
                   const SizedBox(width: 8),
                 ],
@@ -169,6 +187,13 @@ class BankCard extends StatelessWidget {
     }
     if (settingsProblems.isNotEmpty) return settingsProblems.first;
     return null;
+  }
+
+  String? get _xmlBlockedReason {
+    final blocked = _exportBlockedReason;
+    if (blocked != null) return blocked;
+    final problems = AlphaXmlWriter.problemsFor(section!);
+    return problems.isEmpty ? null : problems.first;
   }
 }
 

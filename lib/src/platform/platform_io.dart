@@ -175,7 +175,7 @@ Future<bool> saveFile(OutputFile file) async {
   final location = await getSaveLocation(
     suggestedName: file.name,
     acceptedTypeGroups: [
-      if (ext.isNotEmpty) XTypeGroup(label: 'Excel (.$ext)', extensions: [ext]),
+      if (ext.isNotEmpty) XTypeGroup(label: '${ext == 'xml' ? 'XML' : 'Excel'} (.$ext)', extensions: [ext]),
     ],
   );
   if (location == null) return false;
