@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
-import 'home_page.dart';
+import 'login_page.dart';
 
 /// Brand-neutral palette for an internal finance tool.
 abstract final class AppColors {
@@ -70,7 +70,7 @@ class TameioApp extends StatelessWidget {
           columnSpacing: 20,
         ),
       ),
-      home: const HomePage(),
+      home: const AuthGate(),
     );
   }
 }
