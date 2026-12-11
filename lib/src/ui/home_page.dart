@@ -173,10 +173,10 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<ExportFile?> _build(TargetBank bank, {bool alphaXml = false}) async {
+  Future<ExportFile?> _build(TargetBank bank) async {
     final section = _loaded[bank]?.section;
     if (section == null) return null;
-    final asset = alphaXml ? null : Exporter.templateAssets[bank];
+    final asset = Exporter.templateAssets[bank];
     if (asset != null && !_templates.containsKey(bank)) {
       try {
         _templates[bank] = (await rootBundle.load(asset)).buffer.asUint8List();
@@ -188,22 +188,16 @@ class _HomePageState extends State<HomePage> {
       section: section,
       settings: _settings,
       executionDate: _executionDate,
-      alphaXml: alphaXml,
     );
   }
 
-  Future<void> _export(TargetBank bank, {bool alphaXml = false}) async {
+  Future<void> _export(TargetBank bank) async {
     try {
-      final f = await _build(bank, alphaXml: alphaXml);
+      final f = await _build(bank);
       if (f == null) return;
       final saved = await saveFile(OutputFile(f.fileName, f.bytes, f.mimeType));
       if (!saved) return;
-      // Alpha ignores the date inside the XML file: remind the user to set it.
-      final setDate = alphaXml && _executionDate.isAfter(dateOnly(DateTime.now()))
-          ? ' · Ορίστε ημερομηνία εκτέλεσης ${formatGreekDate(_executionDate)} στο Alpha Web Banking: '
-              'το XML δεν τη μεταφέρει.'
-          : '';
-      _toast('${f.fileName}: ${f.count} πληρωμές, ${formatCents(f.totalCents)} €$setDate');
+      _toast('${f.fileName}: ${f.count} πληρωμές, ${formatCents(f.totalCents)} €');
     } catch (e) {
       _toast('Σφάλμα εξαγωγής ${bank.label}: $e', error: true);
     }
@@ -516,7 +510,6 @@ class _HomePageState extends State<HomePage> {
             fileFormat: _settings.fileFormat,
             onChanged: () => setState(() {}),
             onExport: () => _export(bank),
-            onExportXml: bank == TargetBank.alpha ? () => _export(bank, alphaXml: true) : null,
             onOpenSettings: _openSettings,
             onPickFile: _busy ? null : _pick,
             onRemove: () => _remove(bank),

@@ -8,7 +8,6 @@
 | Εθνική Τράπεζα | `SEPA_ETHNIKI_ΕΕΕΕΜΜΗΗ.xltx / .xlsx` | Το επίσημο πρότυπο της ΕΤΕ (`PaymentsTemplateForPainCreation`), έτοιμο για το **PainConv** της ΕΤΕ (→ pain.001.001.09). |
 | Eurobank | `SEPA_EUROBANK_ΕΕΕΕΜΜΗΗ.xltx / .xlsx` | Απλό φύλλο (χωρίς πρότυπο τράπεζας) με στήλες αντιστοιχισμένες στα πεδία pain.001. |
 | Alpha Bank | `SEPA_ALPHA_ΕΕΕΕΜΜΗΗ.xltx / .xlsx` | Το Excel μαζικών πληρωμών της Alpha Bank, φύλλο **C1** (ενδοτραπεζικές & διατραπεζικές εντός SEPA). Τα δείγματα πληρωμών του προτύπου διαγράφονται από όλα τα φύλλα. |
-| Alpha Bank (XML) | `SEPA_ALPHA_ΕΕΕΕΜΜΗΗ.xml` | Κουμπί «Εξαγωγή XML» στην κάρτα της Alpha: αρχείο **SEPA XML** (pain.001.001.03) για το Alpha Web Banking, κατά τις προδιαγραφές της τράπεζας (έκδ. 1.4). Μόνο προς λογαριασμούς Alpha Bank, έως 999 πληρωμές. Η ημερομηνία εκτέλεσης **δεν** μεταφέρεται με το αρχείο· ορίζεται στην οθόνη του Web Banking. Δεν χρειάζεται πρότυπο. |
 
 ## Τα PDF
 
@@ -58,7 +57,7 @@
 ```
 lib/src/parser/   PDF text items → γραμμές αναφοράς
 lib/src/model/    Report, PaymentRecord, ExportSettings
-lib/src/export/   συμπλήρωση προτύπων ΕΤΕ / Alpha, SEPA XML της Alpha, απλός Excel writer
+lib/src/export/   συμπλήρωση προτύπων ΕΤΕ / Alpha, απλός Excel writer
 lib/src/platform/ pdf.js, drag & drop, αποθήκευση αρχείων (browser.dart για web, platform_io.dart για Windows)
 lib/src/ui/       οθόνες (ελληνικά)
 web/pdf_extract.mjs  εξαγωγή κειμένου+θέσεων με pdf.js

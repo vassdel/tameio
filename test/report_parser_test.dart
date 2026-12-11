@@ -165,6 +165,21 @@ void main() {
       }
     });
 
+    test('an IBAN printed with spaces inside is read without them', () {
+      final json = File(listFixture)
+          .readAsStringSync()
+          .replaceFirst('GR4501101000001234567890123', 'GR4501101 00000123 4567890123');
+      expect(json, contains('GR4501101 00000123 4567890123'));
+      final r = ReportParser().parse(PdfDocumentText.fromJsonString(json));
+      final first = r.sections.single.records.first;
+      expect(r.warnings, isEmpty);
+      expect(first.nameGreek, 'ΑΝΑΓΝΩΣΤΟΥ ΝΙΚΟΛΑΟΣ');
+      expect(first.iban, 'GR4501101000001234567890123');
+      expect(first.ibanValid, isTrue);
+      expect(first.notes, isEmpty);
+      expect(r.sections.single.reconciles, isTrue);
+    });
+
     test('a list of a bank that is not exported is a skipped section', () {
       final page = doc.pages.single;
       final r = ReportParser().parse(PdfDocumentText([

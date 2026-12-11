@@ -29,7 +29,9 @@ class ReportParser {
 
   // 332002 118 <name> GR.. 25.547,70 (name and IBAN are split afterwards)
   static final _row = RegExp(r'^(\d+)\s+(?:(\d+)\s+)?(.*?)\s*(-?\d[\d.]*,\d{2})$');
-  static final _nameIban = RegExp(r'^(.*?)\s*\b([A-Z]{2}\d{2}[A-Z0-9]{6,30})$');
+  // The report sometimes prints an IBAN with spaces inside
+  // («GR9401107 11000007 1174195546»); they are removed by normalizeIban.
+  static final _nameIban = RegExp(r'^(.*?)\s*\b([A-Z]{2}\d{2}(?: ?[A-Z0-9]){6,30})$');
   static final _nameColumn = foldLookalikes('ΟΝΟΜΑΤΟΠΩΝΥΜΟ');
   static final _total = RegExp('^${foldLookalikes('ΣΥΝΟΛΟ')}\\s*:?\\s*(-?\\d[\\d.]*,\\d{2})\$');
 

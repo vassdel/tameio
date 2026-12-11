@@ -4,12 +4,10 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tameio/src/export/alpha_xml_writer.dart';
 import 'package:tameio/src/export/exporter.dart';
 import 'package:tameio/src/export/xml_util.dart';
 import 'package:tameio/src/model/report.dart';
 import 'package:tameio/src/model/settings.dart';
-import 'package:tameio/src/util/format.dart' show centsToDecimalString;
 
 import 'report_parser_test.dart' show parseFixture;
 
@@ -250,147 +248,6 @@ void main() {
         ),
         throwsA(isA<StateError>().having((e) => e.message, 'message', contains('alpha_payments_template'))),
       );
-    });
-
-    group('Alpha SEPA XML (pain.001.001.03)', () {
-      final createdAt = DateTime(2026, 12, 3, 11, 17, 6, 345);
-
-      ExportFile xml() => Exporter().export(
-            section: sections[TargetBank.alpha]!,
-            settings: settings,
-            executionDate: date,
-            alphaXml: true,
-            createdAt: createdAt,
-          );
-
-      String tag(String xml, String name) => RegExp('<$name>(.*?)</$name>', dotAll: true).firstMatch(xml)!.group(1)!;
-
-      test('follows the bank specification, needs no template', () {
-        final alpha = sections[TargetBank.alpha]!;
-        alpha.records.firstWhere((r) => r.nameGreek == 'ΛΙΑΚΟΣ ΑΛΕΞΑΝΔΡΟΣ').includeOverride = false;
-        alpha.records.first.beneficiaryName = 'ΒΛΑΧΟΣ-ΘΕΟΔΩΡΟΣ & "ΥΙΟΙ" <ΟΕ>';
-        final f = xml();
-        dump(f);
-        expect(f.fileName, 'SEPA_ALPHA_20261203.xml');
-        expect(f.mimeType, 'application/xml');
-        expect(f.count, 3);
-
-        final x = utf8.decode(f.bytes);
-        expect(x, startsWith('<?xml version="1.0" encoding="UTF-8"?>\n'
-            '<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.001.001.03">\n<CstmrCdtTrfInitn>'));
-        // AWB + YYYYMMDDhhmmsssss + last 15 digits of the debit IBAN.
-        expect(tag(x, 'MsgId'), 'AWB20261203111706345012300200000011');
-        expect(tag(x, 'MsgId'), hasLength(35));
-        expect(tag(x, 'CreDtTm'), '2026-12-03T11:17:06.345');
-        expect(tag(x, 'NbOfTxs'), '3');
-        expect(tag(x, 'CtrlSum'), centsToDecimalString(f.totalCents));
-        expect(tag(x, 'InitgPty'), '<Id><OrgId><Othr><Id>AWB</Id><Issr>Alpha</Issr></Othr></OrgId></Id>');
-        expect('<PmtInf>'.allMatches(x), hasLength(1));
-        expect(tag(x, 'PmtInfId'), 'AWBGR1701401230012300200000011');
-        expect(tag(x, 'PmtMtd'), 'TRF');
-        expect(tag(x, 'ReqdExctnDt'), '2026-12-03');
-        expect(
-          tag(x, 'Dbtr'),
-          '<Nm>NOTPROVIDED</Nm><Id><OrgId><Othr><Id>NOTPROVIDED</Id>'
-          '<Issr>PLIROMES 03/12/2026</Issr></Othr></OrgId></Id>',
-        );
-        expect(tag(x, 'DbtrAcct'), '<Id><IBAN>GR1701401230012300200000011</IBAN></Id>');
-        expect(tag(x, 'DbtrAgt'), '<FinInstnId><BIC>CRBAGRAAXXX</BIC></FinInstnId>');
-
-        expect('<CdtTrfTxInf>'.allMatches(x), hasLength(3));
-        final first = tag(x, 'CdtTrfTxInf');
-        expect(tag(first, 'EndToEndId'), '20261203/755421/001');
-        expect(first, contains('<InstdAmt Ccy="EUR">500.00</InstdAmt>'));
-        expect(tag(first, 'Nm'), 'ΒΛΑΧΟΣ ΘΕΟΔΩΡΟΣ ΥΙΟΙ ΟΕ'); // only the allowed characters
-        expect(tag(first, 'CdtrAcct'), '<Id><IBAN>GR1601402000000009876543210</IBAN></Id>');
-        expect(tag(first, 'Purp'), '<Cd>GDSV</Cd>');
-        // 1–20: credit reason, cut at a word and padded; then the full text.
-        expect(tag(first, 'Ustrd'), 'KATATHESI PELATI    KATATHESI PELATI 755421');
-        expect(x, isNot(contains('ΛΙΑΚΟΣ'))); // unticked
-        expect(x, isNot(contains('&')));
-      });
-
-      test('texts keep only the characters the bank accepts', () {
-        expect(alphaXmlText('ΆΡΗΣ `Ο` ΜΈΓΑΣ-ά & <b> "x" @ 1+1 (α/β), κ.λπ. O\'NEIL'),
-            'ΑΡΗΣ Ο ΜΈΓΑΣ ά b x 1+1 (α/β), κ.λπ. O\'NEIL');
-        expect(alphaXmlText('é ñ – € _ ; : ? ! * # % = [ ] { } \\ | ~ ^'), '');
-        expect(AlphaXmlWriter.remittanceText('Α' * 200), hasLength(140));
-      });
-
-      test('purpose: SUPP is kept, anything else is GDSV', () {
-        settings.purposeCode = 'SUPP';
-        expect(utf8.decode(xml().bytes), contains('<Purp><Cd>SUPP</Cd></Purp>'));
-        settings.purposeCode = 'DIVD';
-        expect(utf8.decode(xml().bytes), contains('<Purp><Cd>GDSV</Cd></Purp>'));
-      });
-
-      test('a short remittance text is written as is', () {
-        settings.remittanceTemplate = 'ΚΑΤΑΘΕΣΗ {XAA}';
-        expect(utf8.decode(xml().bytes), contains('<Ustrd>ΚΑΤΑΘΕΣΗ 755421</Ustrd>'));
-      });
-
-      test('the date field is the creation date, moved off a weekend', () {
-        final f = Exporter().export(
-          section: sections[TargetBank.alpha]!,
-          settings: settings,
-          executionDate: DateTime(2026, 12, 10),
-          alphaXml: true,
-          createdAt: DateTime(2026, 12, 5, 9), // Saturday
-        );
-        expect(f.fileName, 'SEPA_ALPHA_20261210.xml');
-        expect(utf8.decode(f.bytes), contains('<ReqdExctnDt>2026-12-07</ReqdExctnDt>'));
-      });
-
-      test('a beneficiary at another bank blocks the XML, not the Excel', () {
-        final alpha = sections[TargetBank.alpha]!;
-        final other = PaymentRecord(
-          id: 98,
-          page: 1,
-          bankHeading: alpha.heading,
-          paymentDate: date,
-          branch: '1',
-          clientCode: '900901',
-          nameGreek: 'ΓΚΙΚΑΣ ΧΡΥΣΟΥΛΑ',
-          iban: sections[TargetBank.eurobank]!.records.first.iban,
-          reportAmountCents: 1000,
-          rawLine: '',
-        );
-        alpha.records.add(other);
-        expect(AlphaXmlWriter.problemsFor(alpha).single, contains('ΓΚΙΚΑΣ ΧΡΥΣΟΥΛΑ'));
-        expect(xml, throwsA(isA<StateError>().having((e) => e.message, 'message', contains('μόνο λογαριασμούς'))));
-        other.includeOverride = false;
-        expect(AlphaXmlWriter.problemsFor(alpha), isEmpty);
-        expect(xml().count, 4);
-      });
-
-      test('more than 999 payments are refused; XML is for Alpha only', () {
-        final alpha = sections[TargetBank.alpha]!;
-        final r = alpha.records.first;
-        for (var i = 0; i < 1000; i++) {
-          alpha.records.add(PaymentRecord(
-            id: 1000 + i,
-            page: 1,
-            bankHeading: alpha.heading,
-            paymentDate: date,
-            branch: '1',
-            clientCode: '${800000 + i}',
-            nameGreek: r.nameGreek,
-            iban: r.iban,
-            reportAmountCents: 100 + i,
-            rawLine: '',
-          ));
-        }
-        expect(AlphaXmlWriter.problemsFor(alpha).single, contains('999'));
-        expect(
-          () => Exporter().export(
-            section: sections[TargetBank.eurobank]!,
-            settings: settings,
-            executionDate: date,
-            alphaXml: true,
-          ),
-          throwsArgumentError,
-        );
-      });
     });
 
     test('XLSX option: same content, workbook instead of template', () {
